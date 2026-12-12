@@ -462,3 +462,107 @@ MA-L,ACDE48,One,US\nMA-L,AC0001,Two,US\nMA-L,AC0002,Three,US\n";
         assert_eq!(calls.len(), 1);
     }
 }
+
+#[cfg(test)]
+mod props {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// Random bytes from a fixed list, then the last one again.
+    fn script(bytes: Vec<[u8; 6]>) -> impl FnMut() -> Result<[u8; 6]> {
+        let mut i = 0;
+        move || {
+            let r = bytes[i.min(bytes.len() - 1)];
+            i += 1;
+            Ok(r)
+        }
+    }
+
+    fn kind() -> impl Strategy<Value = Kind> {
+        prop::sample::select(vec![Kind::Wired, Kind::Wireless, Kind::Any])
+    }
+
+    /// An IEEE file with the given OUIs, some of them with the local or multicast bit.
+    fn table(ouis: &[[u8; 3]]) -> VendorTable {
+        let mut csv = String::from("Registry,Assignment,Organization Name,Organization Address\n");
+        for o in ouis {
+            csv.push_str(&format!(
+                "MA-L,{:02X}{:02X}{:02X},Vendor,US\n",
+                o[0], o[1], o[2]
+            ));
+        }
+        VendorTable::with_ieee_text(&csv, "test").unwrap()
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
+        #[test]
+        fn random_mode_is_unicast_and_new(
+            rands in prop::collection::vec(any::<[u8; 6]>(), 1..4),
+            current: Option<[u8; 6]>,
+            bia: bool,
+        ) {
+            let t = VendorTable::builtin();
+            let current = current.map(MacAddr);
+            if let Ok(m) = new_address(Change::Random { bia }, current, None, Kind::Any, &t, &mut script(rands)) {
+                prop_assert!(!m.is_multicast() && !m.is_zero());
+                prop_assert_eq!(m.is_local(), !bia);
+                prop_assert_ne!(Some(m), current);
+            }
+        }
+
+        #[test]
+        fn ending_keeps_the_vendor_bytes(
+            rands in prop::collection::vec(any::<[u8; 6]>(), 1..4),
+            current: [u8; 6],
+        ) {
+            let t = VendorTable::builtin();
+            let cur = MacAddr(current);
+            // It only gives up when no candidate is usable and different.
+            let usable = rands
+                .iter()
+                .map(|&r| mac::keep_vendor(cur, r))
+                .any(|m| m != cur && m.validate().is_ok());
+            match new_address(Change::Ending, Some(cur), None, Kind::Any, &t, &mut script(rands)) {
+                Ok(m) => {
+                    prop_assert_eq!(m.oui(), cur.oui());
+                    prop_assert!(m.validate().is_ok());
+                    prop_assert_ne!(m, cur);
+                }
+                Err(_) => prop_assert!(!usable),
+            }
+        }
+
+        #[test]
+        fn vendor_modes_pick_a_usable_vendor(
+            ouis in prop::collection::vec(any::<[u8; 3]>(), 1..20),
+            r: [u8; 6],
+            iface in kind(),
+            any_kind: bool,
+        ) {
+            let t = table(&ouis);
+            let change = if any_kind { Change::AnyVendor } else { Change::Another };
+            let current = Some(MacAddr([0x02, 0, 0, 0, 0, 1]));
+            let m = new_address(change, current, None, iface, &t, &mut script(vec![r])).unwrap();
+            prop_assert!(!m.is_multicast() && !m.is_local(), "{}", m);
+            let v = t.lookup(&m).expect("vendor from the table");
+            let wanted = if any_kind { Kind::Any } else { iface };
+            prop_assert!(v.kind.matches(wanted));
+            prop_assert_eq!(&m.0[3..], &r[3..]);
+        }
+
+        #[test]
+        fn set_and_permanent_only_accept_valid_addresses(b: [u8; 6]) {
+            let t = VendorTable::builtin();
+            let m = MacAddr(b);
+            let set = new_address(Change::Set(m), None, None, Kind::Any, &t, &mut script(vec![[0; 6]]));
+            let perm = new_address(Change::Permanent, None, Some(m), Kind::Any, &t, &mut script(vec![[0; 6]]));
+            prop_assert_eq!(set.is_ok(), m.validate().is_ok());
+            prop_assert_eq!(perm.is_ok(), m.validate().is_ok());
+            if let Ok(s) = set {
+                prop_assert_eq!(s, m);
+            }
+        }
+    }
+}

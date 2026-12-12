@@ -231,3 +231,88 @@ mod tests {
         assert_eq!(parse_oui("00:1b"), None);
     }
 }
+
+#[cfg(test)]
+mod props {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// Writes `m` with separator `sep` every `group` hex digits, upper or lower case.
+    fn write(m: MacAddr, sep: &str, group: usize, upper: bool) -> String {
+        let hex: String = m.0.iter().map(|b| format!("{b:02x}")).collect();
+        let hex = if upper { hex.to_uppercase() } else { hex };
+        let chunks: Vec<&str> = (0..12).step_by(group).map(|i| &hex[i..i + group]).collect();
+        chunks.join(sep)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn display_parses_back(b: [u8; 6]) {
+            let m = MacAddr(b);
+            let s = m.to_string();
+            prop_assert_eq!(s.len(), 17);
+            prop_assert_eq!(s.to_lowercase(), s.clone());
+            prop_assert_eq!(s.parse::<MacAddr>(), Ok(m));
+        }
+
+        #[test]
+        fn every_written_form_parses(
+            b: [u8; 6],
+            form in prop::sample::select(vec![(":", 2), ("-", 2), (".", 4), ("", 12)]),
+            upper: bool,
+        ) {
+            let m = MacAddr(b);
+            let s = write(m, form.0, form.1, upper);
+            prop_assert_eq!(s.parse::<MacAddr>(), Ok(m), "{}", s);
+            prop_assert_eq!(format!("  {s}\t").parse::<MacAddr>(), Ok(m));
+        }
+
+        #[test]
+        fn parse_never_panics_and_round_trips(s in "\\PC{0,24}") {
+            if let Ok(m) = s.parse::<MacAddr>() {
+                prop_assert_eq!(m.to_string().parse::<MacAddr>(), Ok(m));
+            }
+        }
+
+        #[test]
+        fn hexish_input_never_panics(s in "[0-9a-fA-F:.\\- é]{0,20}") {
+            let _ = s.parse::<MacAddr>();
+            let _ = parse_oui(&s);
+        }
+
+        #[test]
+        fn oui_parses_back(o: [u8; 3], upper: bool, sep in prop::sample::select(vec![":", "-", ""])) {
+            let s = [o[0], o[1], o[2]]
+                .iter()
+                .map(|b| if upper { format!("{b:02X}") } else { format!("{b:02x}") })
+                .collect::<Vec<_>>()
+                .join(sep);
+            prop_assert_eq!(parse_oui(&s), Some(o));
+        }
+
+        #[test]
+        fn random_is_unicast_with_the_right_local_bit(r: [u8; 6], bia: bool) {
+            let m = random(r, bia);
+            prop_assert!(!m.is_multicast());
+            prop_assert_eq!(m.is_local(), !bia);
+            prop_assert_eq!(m.0[0] & 0xfc, r[0] & 0xfc);
+            prop_assert_eq!(&m.0[1..], &r[1..]);
+        }
+
+        #[test]
+        fn vendor_bytes_are_kept(oui: [u8; 3], r: [u8; 6]) {
+            let m = with_vendor(oui, r);
+            prop_assert_eq!(m.oui(), oui);
+            prop_assert_eq!(&m.0[3..], &r[3..]);
+            prop_assert_eq!(keep_vendor(MacAddr([oui[0], oui[1], oui[2], 9, 9, 9]), r), m);
+        }
+
+        #[test]
+        fn validate_agrees_with_the_bits(b: [u8; 6]) {
+            let m = MacAddr(b);
+            prop_assert_eq!(m.validate().is_ok(), b[0] & 1 == 0 && b != [0; 6]);
+        }
+    }
+}
