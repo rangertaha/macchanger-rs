@@ -128,6 +128,20 @@ fn oui_file_from_env() {
 }
 
 #[test]
+fn empty_oui_file_env_is_unset() {
+    // `MACCHANGER_OUI_FILE= macchanger-rs ...` is the usual way to unset it for one run.
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_macchanger-rs"))
+        .args(["-l", "vmware"])
+        .env("MACCHANGER_OUI_FILE", "")
+        .env("XDG_DATA_HOME", env!("CARGO_TARGET_TMPDIR"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success(), "{stderr}");
+    assert!(stderr.ends_with("(built-in subset)\n"), "{stderr}");
+}
+
+#[test]
 fn bad_oui_files() {
     let o = run(&["--oui-file", "/nonexistent/oui.csv", "-l"]);
     assert_eq!(o.code, 1);

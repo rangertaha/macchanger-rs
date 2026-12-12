@@ -134,7 +134,7 @@ fn run(cli: &Cli) -> Result<()> {
 }
 
 fn load_vendors(cli: &Cli) -> Result<VendorTable> {
-    if let Some(path) = &cli.oui_file {
+    if let Some(path) = cli.oui_file() {
         return VendorTable::with_ieee_file(path);
     }
     let candidates = oui::user_path()

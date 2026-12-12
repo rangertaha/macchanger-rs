@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use clap::builder::{OsStringValueParser, TypedValueParser};
 use clap::{ArgGroup, Parser};
 
 use crate::Change;
@@ -75,11 +76,24 @@ pub struct Cli {
     pub json: bool,
 
     /// IEEE oui.csv to load on top of the built-in vendor subset
-    #[arg(long, value_name = "PATH", env = "MACCHANGER_OUI_FILE")]
+    // Accepts an empty value so an empty MACCHANGER_OUI_FILE counts as unset.
+    #[arg(
+        long,
+        value_name = "PATH",
+        env = "MACCHANGER_OUI_FILE",
+        value_parser = OsStringValueParser::new().map(PathBuf::from)
+    )]
     pub oui_file: Option<PathBuf>,
 }
 
 impl Cli {
+    /// The OUI file to load, if one was given. An empty path means none.
+    pub fn oui_file(&self) -> Option<&std::path::Path> {
+        self.oui_file
+            .as_deref()
+            .filter(|p| !p.as_os_str().is_empty())
+    }
+
     pub fn change(&self) -> Option<Change> {
         if self.random {
             Some(Change::Random { bia: self.bia })
