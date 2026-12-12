@@ -1,0 +1,42 @@
+VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+ARCH    := $(shell uname -m)
+BIN     := target/release/macchanger-rs
+DIST    := target/dist
+
+.PHONY: build test e2e compare assets deb rpm dist screenshots docs clean
+
+build:
+	cargo build --release --locked
+
+test:
+	cargo fmt --check
+	cargo clippy --all-targets -- -D warnings
+	cargo test --locked
+
+e2e:
+	cargo test --locked --test e2e
+
+compare: build
+	cargo test --locked --test compare -- --ignored
+	BIN=$(BIN) scripts/compare.sh
+
+assets:
+	cargo run --locked --quiet --example gen-assets -- target/assets
+	gzip -9nf target/assets/macchanger-rs.8
+
+deb: build assets
+	mkdir -p $(DIST)
+	cargo deb --no-build --output $(DIST)/macchanger-rs_$(VERSION)_$(shell dpkg --print-architecture 2>/dev/null || echo $(ARCH)).deb
+
+rpm: build assets
+	mkdir -p $(DIST)
+	cargo generate-rpm --output $(DIST)/macchanger-rs-$(VERSION)-1.$(ARCH).rpm
+
+screenshots: build
+	scripts/screenshots.sh
+
+docs:
+	mdbook build docs
+
+clean:
+	cargo clean

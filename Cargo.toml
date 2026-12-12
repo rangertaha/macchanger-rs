@@ -3,10 +3,15 @@ name = "macchanger-rs"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
+authors = ["Rangertaha"]
 description = "Show and change network interface MAC addresses on Linux"
 license = "MIT"
 repository = "https://github.com/rangertaha/macchanger-rs"
 readme = "README.md"
+homepage = "https://rangertaha.github.io/macchanger-rs/"
+keywords = ["mac", "network", "netlink", "linux", "cli"]
+categories = ["command-line-utilities", "network-programming"]
+include = ["/src", "/data/vendors.csv", "/examples", "/tests", "/LICENSE", "/README.md", "/CHANGELOG.md"]
 
 [dependencies]
 anyhow = "1"
@@ -15,3 +20,52 @@ libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+
+[dev-dependencies]
+clap_complete = "4"
+clap_mangen = "0.2"
+serde_json = "1"
+
+[profile.release]
+strip = true
+lto = true
+
+[package.metadata.deb]
+maintainer = "Rangertaha"
+copyright = "2026, Rangertaha"
+license-file = ["LICENSE", "0"]
+section = "net"
+priority = "optional"
+depends = "$auto"
+extended-description = """\
+Shows and changes network interface MAC addresses on Linux. Supports random, \
+vendor preserving, random vendor, specific and permanent addresses. Uses \
+rtnetlink and the ethtool ioctl. Changing an address needs root or CAP_NET_ADMIN."""
+assets = [
+    ["target/release/macchanger-rs", "usr/bin/", "755"],
+    ["data/vendors.csv", "usr/share/macchanger-rs/", "644"],
+    ["scripts/update-oui.sh", "usr/share/macchanger-rs/", "755"],
+    ["README.md", "usr/share/doc/macchanger-rs/", "644"],
+    ["LICENSE", "usr/share/doc/macchanger-rs/", "644"],
+    ["CHANGELOG.md", "usr/share/doc/macchanger-rs/", "644"],
+    ["target/assets/macchanger-rs.8.gz", "usr/share/man/man8/", "644"],
+    ["target/assets/completions/macchanger-rs.bash", "usr/share/bash-completion/completions/macchanger-rs", "644"],
+    ["target/assets/completions/_macchanger-rs", "usr/share/zsh/vendor-completions/", "644"],
+    ["target/assets/completions/macchanger-rs.fish", "usr/share/fish/vendor_completions.d/", "644"],
+]
+
+[package.metadata.generate-rpm]
+license = "MIT"
+summary = "Show and change network interface MAC addresses on Linux"
+assets = [
+    { source = "target/release/macchanger-rs", dest = "/usr/bin/macchanger-rs", mode = "755" },
+    { source = "data/vendors.csv", dest = "/usr/share/macchanger-rs/vendors.csv", mode = "644" },
+    { source = "scripts/update-oui.sh", dest = "/usr/share/macchanger-rs/update-oui.sh", mode = "755" },
+    { source = "README.md", dest = "/usr/share/doc/macchanger-rs/README.md", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/doc/macchanger-rs/LICENSE", mode = "644", doc = true },
+    { source = "CHANGELOG.md", dest = "/usr/share/doc/macchanger-rs/CHANGELOG.md", mode = "644", doc = true },
+    { source = "target/assets/macchanger-rs.8.gz", dest = "/usr/share/man/man8/macchanger-rs.8.gz", mode = "644", doc = true },
+    { source = "target/assets/completions/macchanger-rs.bash", dest = "/usr/share/bash-completion/completions/macchanger-rs", mode = "644" },
+    { source = "target/assets/completions/_macchanger-rs", dest = "/usr/share/zsh/site-functions/_macchanger-rs", mode = "644" },
+    { source = "target/assets/completions/macchanger-rs.fish", dest = "/usr/share/fish/vendor_completions.d/macchanger-rs.fish", mode = "644" },
+]
