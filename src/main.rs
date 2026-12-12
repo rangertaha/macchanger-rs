@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -29,7 +29,17 @@ struct ShowJson<'a> {
     permanent: Option<AddrJson<'a>>,
 }
 
+/// println! that returns write errors (a full disk, a closed terminal) instead of panicking.
+macro_rules! out {
+    ($($arg:tt)*) => {
+        writeln!(io::stdout(), $($arg)*).context("can't write to stdout")?
+    };
+}
+
 fn main() -> ExitCode {
+    // Like other command line tools, end quietly when the reader of stdout goes away
+    // (`macchanger-rs -l | head`). Rust ignores SIGPIPE by default.
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     let cli = Cli::parse();
     match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
@@ -46,7 +56,7 @@ fn run(cli: &Cli) -> Result<()> {
     if let Some(term) = &cli.list {
         let found = vendors.search(term);
         for v in &found {
-            println!("{}  {:<8}  {}", v.oui_string(), v.kind.as_str(), v.name);
+            out!("{}  {:<8}  {}", v.oui_string(), v.kind.as_str(), v.name);
         }
         eprintln!(
             "{} of {} vendors ({})",
@@ -78,11 +88,11 @@ fn run(cli: &Cli) -> Result<()> {
         );
     }
 
-    println!("Current MAC:   {}", describe(link.address, &vendors));
-    println!("Permanent MAC: {}", describe(permanent, &vendors));
+    out!("Current MAC:   {}", describe(link.address, &vendors));
+    out!("Permanent MAC: {}", describe(permanent, &vendors));
 
     if Some(new) == link.address {
-        println!(
+        out!(
             "New MAC:       {} (already set, nothing to do)",
             describe(Some(new), &vendors)
         );
@@ -90,18 +100,18 @@ fn run(cli: &Cli) -> Result<()> {
     }
 
     if cli.dry_run {
-        println!(
+        out!(
             "New MAC:       {} [dry run, not applied]",
             describe(Some(new), &vendors)
         );
         if link.is_up() {
-            println!(
+            out!(
                 "{} is up. If the driver refuses a live change it would be brought down and back up.",
                 link.name
             );
         }
         if !sys::has_net_admin() {
-            println!("Note: applying this needs root or CAP_NET_ADMIN.");
+            out!("Note: applying this needs root or CAP_NET_ADMIN.");
         }
         return Ok(());
     }
@@ -119,7 +129,7 @@ fn run(cli: &Cli) -> Result<()> {
                 .unwrap_or("no address".into())
         );
     }
-    println!("New MAC:       {}", describe(Some(new), &vendors));
+    out!("New MAC:       {}", describe(Some(new), &vendors));
     Ok(())
 }
 
@@ -153,7 +163,7 @@ fn apply(nl: &mut Netlink, link: &Link, new: MacAddr) -> Result<()> {
         Err(e) => return Err(set_error(&link.name, e)),
     }
 
-    println!("{} refused a live change, bringing it down", link.name);
+    out!("{} refused a live change, bringing it down", link.name);
     nl.set_up(link.index, false)
         .map_err(|e| set_error(&link.name, e))
         .context("can't bring the link down")?;
@@ -162,7 +172,7 @@ fn apply(nl: &mut Netlink, link: &Link, new: MacAddr) -> Result<()> {
         .map_err(|e| set_error(&link.name, e));
     let up = nl.set_up(link.index, true);
     match &up {
-        Ok(()) => println!("{} is back up", link.name),
+        Ok(()) => out!("{} is back up", link.name),
         Err(e) => eprintln!("warning: can't bring {} back up: {e}", link.name),
     }
     result
@@ -191,19 +201,19 @@ fn show(
             current: addr(link.address),
             permanent: addr(permanent),
         };
-        println!("{}", serde_json::to_string_pretty(&out)?);
+        out!("{}", serde_json::to_string_pretty(&out)?);
         return Ok(());
     }
     let state = if link.is_up() { "up" } else { "down" };
-    println!(
+    out!(
         "Interface:     {} (index {}, {}, {})",
         link.name,
         link.index,
         state,
         iface_kind(kind)
     );
-    println!("Current MAC:   {}", describe(link.address, vendors));
-    println!("Permanent MAC: {}", describe(permanent, vendors));
+    out!("Current MAC:   {}", describe(link.address, vendors));
+    out!("Permanent MAC: {}", describe(permanent, vendors));
     Ok(())
 }
 

@@ -3,6 +3,7 @@
 
 mod change;
 mod list;
+mod output;
 mod privileges;
 mod show;
 
