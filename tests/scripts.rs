@@ -95,3 +95,52 @@ fn unexpected_response_leaves_nothing_behind() {
     assert!(stderr.contains("unexpected response"), "{stderr}");
     assert!(files(&dir).is_empty(), "{:?}", files(&dir));
 }
+
+#[test]
+fn interrupted_download_leaves_nothing_behind() {
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
+    for (sig, name) in [(libc::SIGINT, "int"), (libc::SIGTERM, "term")] {
+        let dir = setup(&format!("signal-{name}"), "", 0);
+        // A curl that has written part of the file and is still downloading.
+        std::fs::write(
+            dir.join("bin/curl"),
+            format!(
+                "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && {{ shift; out=$1; }}; shift; done\n\
+                 printf '{}MA-L,00' > \"$out\"\ntouch '{}'\nexec sleep 10\n",
+                HEADER.trim_end(),
+                dir.join("started").display()
+            ),
+        )
+        .unwrap();
+        std::fs::write(dir.join("out/oui.csv"), "old").unwrap();
+        let mut child = Command::new("sh")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/scripts/update-oui.sh"
+            ))
+            .arg(dir.join("out/oui.csv"))
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    dir.join("bin").display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        while !dir.join("started").exists() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // Like Ctrl-C in a terminal: the whole process group gets the signal.
+        assert_eq!(unsafe { libc::kill(-(child.id() as i32), sig) }, 0);
+        let status = child.wait().unwrap();
+        assert_eq!(status.signal(), Some(sig), "{name}: {status}");
+        assert_eq!(files(&dir), ["oui.csv"], "{name}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("out/oui.csv")).unwrap(),
+            "old"
+        );
+    }
+}
