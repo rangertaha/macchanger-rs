@@ -10,7 +10,7 @@ sudo apt install ./macchanger-rs_0.1.0_amd64.deb     # Debian, Ubuntu
 sudo dnf install ./macchanger-rs-0.1.0-1.x86_64.rpm  # Fedora, RHEL
 ```
 
-Release artifacts also have build provenance attestations:
+Release artifacts built while the repository is public also have build provenance attestations:
 
 ```bash
 gh attestation verify macchanger-rs_0.1.0_amd64.deb --repo rangertaha/macchanger-rs
