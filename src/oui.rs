@@ -205,6 +205,8 @@ fn parse_csv(text: &str) -> Vec<Vec<String>> {
     let mut field = String::new();
     let mut quoted = false;
     let mut at_start = true;
+    // A row that only holds an empty quoted field ("") is still a row.
+    let mut opened = false;
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         let start = std::mem::replace(&mut at_start, false);
@@ -220,7 +222,10 @@ fn parse_csv(text: &str) -> Vec<Vec<String>> {
             continue;
         }
         match c {
-            '"' if start => quoted = true,
+            '"' if start => {
+                quoted = true;
+                opened = true;
+            }
             ',' => {
                 row.push(std::mem::take(&mut field));
                 at_start = true;
@@ -230,11 +235,12 @@ fn parse_csv(text: &str) -> Vec<Vec<String>> {
                 row.push(std::mem::take(&mut field));
                 rows.push(std::mem::take(&mut row));
                 at_start = true;
+                opened = false;
             }
             _ => field.push(c),
         }
     }
-    if !field.is_empty() || !row.is_empty() {
+    if !field.is_empty() || !row.is_empty() || opened {
         row.push(field);
         rows.push(row);
     }
@@ -340,6 +346,13 @@ MA-L,286FB9,Nokia   Shanghai\tBell";
         assert_eq!(parse_csv("a,b\nc,d"), [["a", "b"], ["c", "d"]]);
         assert_eq!(parse_csv("a,b\nc,"), [vec!["a", "b"], vec!["c", ""]]);
         assert!(parse_csv("").is_empty());
+    }
+
+    #[test]
+    fn csv_last_row_with_only_an_empty_quoted_field() {
+        assert_eq!(parse_csv("a\n\"\""), [["a"], [""]]);
+        assert_eq!(parse_csv("\"\""), [[""]]);
+        assert_eq!(parse_csv("a\n"), [["a"]]);
     }
 
     #[test]
