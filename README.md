@@ -1,6 +1,6 @@
 # macchanger-rs
 
-[![Build](https://github.com/rangertaha/macchanger-rs/actions/workflows/release.yml/badge.svg)](https://github.com/rangertaha/macchanger-rs/actions/workflows/release.yml) [![Release](https://img.shields.io/github/v/release/rangertaha/macchanger-rs)](https://github.com/rangertaha/macchanger-rs/releases/latest) [![crates.io](https://img.shields.io/crates/v/macchanger-rs.svg)](https://crates.io/crates/macchanger-rs) [![Docs](https://img.shields.io/badge/docs-site-blue.svg)](https://rangertaha.github.io/macchanger-rs/) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org) [![Dependencies](https://deps.rs/repo/github/rangertaha/macchanger-rs/status.svg)](https://deps.rs/repo/github/rangertaha/macchanger-rs) [![Downloads](https://img.shields.io/github/downloads/rangertaha/macchanger-rs/total)](https://github.com/rangertaha/macchanger-rs/releases) [![Stars](https://img.shields.io/github/stars/rangertaha/macchanger-rs)](https://github.com/rangertaha/macchanger-rs/stargazers)
+[![Build](https://github.com/rangertaha/macchanger-rs/actions/workflows/release.yml/badge.svg)](https://github.com/rangertaha/macchanger-rs/actions/workflows/release.yml) [![Coverage](https://img.shields.io/endpoint?url=https://rangertaha.github.io/macchanger-rs/coverage.json)](https://rangertaha.github.io/macchanger-rs/) [![Release](https://img.shields.io/github/v/release/rangertaha/macchanger-rs)](https://github.com/rangertaha/macchanger-rs/releases/latest) [![crates.io](https://img.shields.io/crates/v/macchanger-rs.svg)](https://crates.io/crates/macchanger-rs) [![Docs](https://img.shields.io/badge/docs-site-blue.svg)](https://rangertaha.github.io/macchanger-rs/) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org) [![Dependencies](https://deps.rs/repo/github/rangertaha/macchanger-rs/status.svg)](https://deps.rs/repo/github/rangertaha/macchanger-rs) [![Downloads](https://img.shields.io/github/downloads/rangertaha/macchanger-rs/total)](https://github.com/rangertaha/macchanger-rs/releases) [![Stars](https://img.shields.io/github/stars/rangertaha/macchanger-rs)](https://github.com/rangertaha/macchanger-rs/stargazers)
 
 A Linux command line tool written in Rust to show and change network interface MAC addresses.
 
@@ -173,13 +173,14 @@ More detail is in the [docs](docs/comparison.md).
 make test       # fmt, clippy, unit and e2e tests
 make e2e        # only the end to end tests
 make compare    # opt-in comparison with macchanger, if it's installed
+make coverage   # line coverage with cargo-llvm-cov
 ```
 
 The tests don't change any interface. They cover address parsing and generation, the netlink message encoding, the CSV parser, and the CLI with `--dry-run` and read-only show on `lo`.
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag that matches the version in Cargo.toml runs the checks and tests, then builds the .deb, .rpm (x86_64 and aarch64) and a static musl tarball, and attaches them with `SHA256SUMS` to a GitHub Release. Nothing builds on regular pushes. The docs site in `docs/` is published to GitHub Pages on the same tags once the repository is public. See [CHANGELOG.md](CHANGELOG.md).
+Pushing a `vX.Y.Z` tag that matches the version in Cargo.toml runs the checks and tests, then builds the .deb, .rpm (x86_64 and aarch64) and a static musl tarball, and attaches them with `SHA256SUMS` to a GitHub Release. Nothing builds on regular pushes. The docs site in `docs/` and the coverage badge data are published to GitHub Pages on the same tags once the repository is public. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 

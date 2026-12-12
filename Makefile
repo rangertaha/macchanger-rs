@@ -3,7 +3,7 @@ ARCH    := $(shell uname -m)
 BIN     := target/release/macchanger-rs
 DIST    := target/dist
 
-.PHONY: build test e2e compare assets deb rpm dist screenshots docs clean
+.PHONY: build test e2e coverage compare assets deb rpm dist screenshots docs clean
 
 build:
 	cargo build --release --locked
@@ -15,6 +15,9 @@ test:
 
 e2e:
 	cargo test --locked --test e2e
+
+coverage:
+	scripts/coverage-badge.sh target/coverage.json
 
 compare: build
 	cargo test --locked --test compare -- --ignored
