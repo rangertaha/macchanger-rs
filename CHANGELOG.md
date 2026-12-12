@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-12
+
+### Added
+
+- Show the current and permanent MAC, as text or JSON
+- Random, vendor keeping, random vendor, specific and permanent addresses
+- Sets the address over rtnetlink and only takes the link down if the driver needs it
+- Refuses multicast and all-zero addresses
+- Clear error without root or CAP_NET_ADMIN
+- `--dry-run` for every change
+- Vendor list from the IEEE OUI registry, with a small built-in subset and `scripts/update-oui.sh`
+- Man page and bash, zsh and fish completions
+- .deb, .rpm and static musl tarball builds
+
+[Unreleased]: https://github.com/rangertaha/macchanger-rs/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/rangertaha/macchanger-rs/releases/tag/v0.1.0

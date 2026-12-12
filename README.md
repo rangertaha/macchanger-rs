@@ -1,8 +1,12 @@
 # macchanger-rs
 
+[![Build](https://github.com/rangertaha/macchanger-rs/actions/workflows/release.yml/badge.svg)](https://github.com/rangertaha/macchanger-rs/actions/workflows/release.yml) [![Release](https://img.shields.io/github/v/release/rangertaha/macchanger-rs)](https://github.com/rangertaha/macchanger-rs/releases/latest) [![crates.io](https://img.shields.io/crates/v/macchanger-rs.svg)](https://crates.io/crates/macchanger-rs) [![Docs](https://img.shields.io/badge/docs-site-blue.svg)](https://rangertaha.github.io/macchanger-rs/) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org) [![Dependencies](https://deps.rs/repo/github/rangertaha/macchanger-rs/status.svg)](https://deps.rs/repo/github/rangertaha/macchanger-rs) [![Downloads](https://img.shields.io/github/downloads/rangertaha/macchanger-rs/total)](https://github.com/rangertaha/macchanger-rs/releases) [![Stars](https://img.shields.io/github/stars/rangertaha/macchanger-rs)](https://github.com/rangertaha/macchanger-rs/stargazers)
+
 A Linux command line tool written in Rust to show and change network interface MAC addresses.
 
 It talks to the kernel directly over rtnetlink and the ethtool ioctl, so it doesn't need `ip` or `ifconfig`.
+
+![macchanger-rs -r --dry-run lo](docs/images/dry-run.png)
 
 * Shows the current and permanent (burned-in) MAC, with vendor names
 * Fully random MAC (locally administered, unicast)
@@ -18,19 +22,39 @@ Only change MAC addresses on machines and networks you own or are allowed to tes
 ## Requirements
 
 * Linux
-* [Rust](https://www.rust-lang.org/tools/install) 1.85 or newer (edition 2024)
 * Root or `CAP_NET_ADMIN` to change an address. Showing, listing and `--dry-run` work as a normal user.
+* [Rust](https://www.rust-lang.org/tools/install) 1.85 or newer to build it (edition 2024)
 
-To run it without sudo, give the binary the capability:
+The packages don't set any capabilities, so changing an address needs sudo. To run it without sudo, you can give the binary the capability yourself:
 
 ```bash
-sudo setcap cap_net_admin+ep target/release/macchanger-rs
+sudo setcap cap_net_admin+ep /usr/bin/macchanger-rs
 ```
 
-## Build
+## Installation
+
+Download the .deb, .rpm or static tarball from the [Releases](https://github.com/rangertaha/macchanger-rs/releases) page, then:
 
 ```bash
-cargo build --release
+sudo apt install ./macchanger-rs_0.1.0_amd64.deb     # Debian, Ubuntu
+sudo dnf install ./macchanger-rs-0.1.0-1.x86_64.rpm  # Fedora, RHEL
+```
+
+The packages install the binary to `/usr/bin`, the man page (`man 8 macchanger-rs`), bash, zsh and fish completions, and the vendor subset and `update-oui.sh` to `/usr/share/macchanger-rs`. Check a download against `SHA256SUMS` from the same release.
+
+With cargo:
+
+```bash
+cargo install --locked macchanger-rs
+```
+
+From source:
+
+```bash
+git clone https://github.com/rangertaha/macchanger-rs
+cd macchanger-rs
+make build        # target/release/macchanger-rs
+make deb rpm      # target/dist, needs cargo-deb and cargo-generate-rpm
 ```
 
 ## Usage
@@ -61,6 +85,8 @@ $ macchanger-rs --json lo
   "permanent": null
 }
 ```
+
+The JSON fields are stable within 0.x releases. New fields may be added, existing ones won't be renamed or removed.
 
 Preview a random address without changing anything:
 
@@ -94,38 +120,70 @@ $ macchanger-rs -m 02:00:00:00:00:01 lo
 error: changing the MAC needs root or CAP_NET_ADMIN. Run with sudo, or grant the capability with `sudo setcap cap_net_admin+ep <path to macchanger-rs>`. Use --dry-run to preview.
 ```
 
+Results go to stdout and errors to stderr. Exit status is 0 on success, 1 on a runtime error (no such interface, no permission, bad OUI file) and 2 on a usage error (bad option or MAC address). macchanger-rs doesn't color its own output. `NO_COLOR` turns off the colors in `--help` and usage errors.
+
 The address is set with an RTM_NEWLINK message. If the link is up and the driver returns EBUSY, the link is brought down, changed and brought back up, and it prints that it did so. Links are not taken down otherwise.
 
 So far setting an address has only been tested with `--dry-run`. Showing the current and permanent address was tested on loopback, ethernet, wireless and bridge interfaces.
 
 ## Vendors
 
-```
-$ macchanger-rs -l vmware
-00:05:69  wired     VMware, Inc.
-00:0c:29  wired     VMware, Inc.
-00:1c:14  wired     VMware, Inc.
-00:50:56  wired     VMware, Inc.
-4 of 101 vendors (built-in subset)
-```
+![macchanger-rs -l vmware](docs/images/list.png)
 
 The vendor data comes from the [IEEE MA-L public registry](https://standards-oui.ieee.org/oui/oui.csv). A small subset of about 100 entries is built in (`data/vendors.csv`). The `kind` column (wired, wireless or any) is my own rough tag by vendor and is what `-a` uses to pick a vendor of the same kind.
 
 To use the full registry, download it:
 
 ```bash
-scripts/update-oui.sh
+scripts/update-oui.sh                                     # for your user
+sudo /usr/share/macchanger-rs/update-oui.sh /var/lib/macchanger-rs/oui.csv   # for everyone, incl. sudo
 ```
 
-This saves `oui.csv` to `~/.local/share/macchanger-rs/oui.csv`, which is loaded automatically. You can also point to a file with `--oui-file PATH` or `MACCHANGER_OUI_FILE`. Entries that only come from the full registry are tagged `any`.
+macchanger-rs loads `~/.local/share/macchanger-rs/oui.csv` or else `/var/lib/macchanger-rs/oui.csv` if they exist. You can also point to a file with `--oui-file PATH` or `MACCHANGER_OUI_FILE`. Entries that only come from the full registry are tagged `any`.
+
+## Compared with macchanger
+
+`scripts/compare.sh` runs the original [macchanger](https://github.com/alobbs/macchanger) 1.7.0 next to macchanger-rs, read-only (`macchanger -s` and `macchanger --list=` only). No code or data was taken from macchanger.
+
+| macchanger | macchanger-rs |
+|---|---|
+| ![macchanger -s lo](docs/images/compare-macchanger.png) | ![macchanger-rs -s lo](docs/images/compare-macchanger-rs.png) |
+
+On my machine (loopback, wired, wireless and a docker bridge):
+
+* The current address matched on all 4 interfaces, and the permanent address matched on the wired and wireless ones.
+* Where there's no permanent address (loopback, bridge) macchanger prints `00:00:00:00:00:00 (XEROX CORPORATION)` and macchanger-rs prints `none`. This is on purpose.
+* macchanger showed `unknown` for the vendor of both network cards. macchanger-rs with the full IEEE file named both, since the registry is newer. Locally administered addresses are shown as such instead of looked up.
+* `macchanger --list=KEYWORD` is a case-sensitive name search, and `-l KEYWORD` without `=` lists everything. `macchanger-rs -l KEYWORD` is case-insensitive and also matches OUIs.
+
+Vendor search, macchanger-rs with the full IEEE file:
+
+| Keyword | macchanger | macchanger-rs | Both | Only macchanger |
+|---|---|---|---|---|
+| VMware | 4 | 4 | 4 | 0 |
+| Intel | 159 | 914 | 157 | 2 |
+| Cisco | 146 | 1395 | 146 | 0 |
+| Apple | 284 | 1593 | 284 | 0 |
+
+More detail is in the [docs](docs/comparison.md).
 
 ## Tests
 
 ```bash
-cargo test
+make test       # fmt, clippy, unit and e2e tests
+make e2e        # only the end to end tests
+make compare    # opt-in comparison with macchanger, if it's installed
 ```
 
 The tests don't change any interface. They cover address parsing and generation, the netlink message encoding, the CSV parser, and the CLI with `--dry-run` and read-only show on `lo`.
+
+## Releases
+
+Pushing a `vX.Y.Z` tag that matches the version in Cargo.toml runs the checks and tests, then builds the .deb, .rpm (x86_64 and aarch64) and a static musl tarball, and attaches them with `SHA256SUMS` to a GitHub Release. Nothing builds on regular pushes. The docs site in `docs/` is published to GitHub Pages on the same tags once the repository is public. See [CHANGELOG.md](CHANGELOG.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues as described in [SECURITY.md](SECURITY.md).
 
 ## TODO
 
@@ -133,7 +191,6 @@ The tests don't change any interface. They cover address parsing and generation,
 * Better wired/wireless tags for vendors in the full IEEE registry
 * MA-M and MA-S registries
 * Restore the previous address on failure when the link was taken down
-* Man page and shell completions
 
 ## License
 
