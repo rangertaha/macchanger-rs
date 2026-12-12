@@ -1,0 +1,16 @@
+name: Feature request
+description: Ask for something new
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What you want
+      description: What should it do, with an example command if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What you're trying to do and how you do it now.

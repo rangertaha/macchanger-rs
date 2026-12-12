@@ -1,0 +1,53 @@
+name: Bug report
+description: Something doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please replace real MAC addresses with something like `aa:bb:cc:xx:xx:xx`.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `macchanger-rs --version`
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS / distro and kernel
+      placeholder: Debian 13, kernel 6.12
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed from
+      options: [.deb, .rpm, cargo install, built from source, other]
+    validations:
+      required: true
+  - type: input
+    id: interface
+    attributes:
+      label: Interface type and driver
+      description: e.g. wireless, iwlwifi (see `ethtool -i IFACE`)
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      placeholder: macchanger-rs -r --dry-run wlan0
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected output
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual output
+      render: text
+    validations:
+      required: true
