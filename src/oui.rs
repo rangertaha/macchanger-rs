@@ -73,7 +73,7 @@ impl VendorTable {
 
     /// Built-in table plus an IEEE oui.csv. Kinds from the built-in table are kept.
     pub fn with_ieee_file(path: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path)
+        let text = read_limited(path, MAX_OUI_FILE)
             .with_context(|| format!("can't read OUI file {}", path.display()))?;
         Self::with_ieee_text(&text, &path.display().to_string())
             .with_context(|| format!("can't parse OUI file {}", path.display()))
@@ -140,6 +140,22 @@ impl VendorTable {
             .filter(|v| v.kind.matches(kind))
             .collect()
     }
+}
+
+/// The IEEE file is a few MB. Anything far bigger (or endless, like /dev/zero) isn't one.
+const MAX_OUI_FILE: u64 = 64 << 20;
+
+/// Reads a UTF-8 file of at most `max` bytes.
+fn read_limited(path: &Path, max: u64) -> Result<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    std::fs::File::open(path)?
+        .take(max + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > max {
+        bail!("larger than {} MiB", max >> 20);
+    }
+    Ok(text)
 }
 
 /// System wide place for a downloaded IEEE oui.csv.
@@ -361,6 +377,18 @@ MA-L,286FB9,Nokia   Shanghai\tBell";
             .err()
             .unwrap();
         assert_eq!(err.to_string(), "can't read OUI file /nonexistent/oui.csv");
+    }
+
+    #[test]
+    fn endless_oui_file_is_refused() {
+        // /dev/zero never ends. Reading it whole would use up all memory.
+        let err = VendorTable::with_ieee_file(Path::new("/dev/zero"))
+            .err()
+            .unwrap();
+        assert_eq!(
+            format!("{err:#}"),
+            "can't read OUI file /dev/zero: larger than 64 MiB"
+        );
     }
 
     #[test]
