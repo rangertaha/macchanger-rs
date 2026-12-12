@@ -110,17 +110,26 @@ impl VendorTable {
         self.vendors.get(&mac.oui())
     }
 
-    /// Matches a case-insensitive name substring or an OUI prefix.
+    /// Matches a case-insensitive name substring or an OUI prefix, written with
+    /// or without `:`, `-` or `.` separators.
     pub fn search(&self, term: &str) -> Vec<&Vendor> {
         let needle = term.trim().to_lowercase();
-        let oui = mac::parse_oui(term);
+        let hex: String = needle
+            .chars()
+            .filter(|c| !matches!(c, ':' | '-' | '.'))
+            .collect();
+        let prefix =
+            (!hex.is_empty() && hex.len() <= 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+                .then_some(hex);
         self.vendors
             .values()
             .filter(|v| {
                 needle.is_empty()
-                    || Some(v.oui) == oui
                     || v.name.to_lowercase().contains(&needle)
-                    || v.oui_string().starts_with(&needle)
+                    || prefix.as_ref().is_some_and(|p| {
+                        let [a, b, c] = v.oui;
+                        format!("{a:02x}{b:02x}{c:02x}").starts_with(p.as_str())
+                    })
             })
             .collect()
     }
@@ -309,6 +318,10 @@ MA-L,333333,\"Quoted\"Tail Ltd,Here\n";
         assert!(t.lookup(&local).is_none());
         assert!(!t.search("vmware").is_empty());
         assert_eq!(t.search("00:50:56").len(), 1);
+        assert_eq!(t.search("00-50-56").len(), 1);
+        assert_eq!(t.search("005056").len(), 1);
+        assert_eq!(t.search("0050").len(), t.search("00:50").len());
+        assert!(t.search("1234567").is_empty());
         assert_eq!(t.search("").len(), t.len());
         assert!(t.search("no such vendor here").is_empty());
     }

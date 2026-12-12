@@ -19,4 +19,4 @@ macchanger-rs loads the first of these that exists:
 
 Only MA-L (24 bit) rows are used. Entries that only come from the full registry are tagged `any`.
 
-`-l` searches names case-insensitively and also matches OUIs (`-l 00:50:56`, `-l 005056`, `-l 00:0c`). The rows go to stdout and a `N of M vendors (source)` line to stderr.
+`-l` searches names case-insensitively and also matches OUIs (`-l 00:50:56`, `-l 005056`, `-l 00:0c`, `-l 000c`). The rows go to stdout and a `N of M vendors (source)` line to stderr.

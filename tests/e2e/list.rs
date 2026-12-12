@@ -70,6 +70,15 @@ fn search_by_oui_prefix() {
 }
 
 #[test]
+fn oui_prefix_with_any_separator() {
+    let want = run(&["-l", "00:0c"]).stdout;
+    assert!(!want.is_empty());
+    for term in ["000c", "000C", "00-0C", "00.0c", "00:0C"] {
+        assert_eq!(run(&["-l", term]).stdout, want, "{term}");
+    }
+}
+
+#[test]
 fn list_all_is_sorted() {
     let o = run(&["-l"]);
     o.ok();
