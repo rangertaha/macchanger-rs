@@ -63,7 +63,7 @@ $ macchanger-rs -m 02:00:00:00:00:01 lo
 error: changing the MAC needs root or CAP_NET_ADMIN. Run with sudo, or grant the capability with `sudo setcap cap_net_admin+ep <path to macchanger-rs>`. Use --dry-run to preview.
 ```
 
-The address is set with an RTM_NEWLINK message. If the link is up and the driver returns EBUSY, the link is brought down, changed and brought back up, and it prints that it did so. Links are not taken down otherwise. Multicast and all-zero addresses are refused.
+The address is set with an RTM_NEWLINK message. If the link is up and the driver returns EBUSY, the link is brought down, changed and brought back up, and it prints that it did so. If it can't be brought back up, that's an error (exit status 1) even when the address was changed. Links are not taken down otherwise. Multicast and all-zero addresses are refused.
 
 ## Output and exit status
 

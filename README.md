@@ -122,7 +122,7 @@ error: changing the MAC needs root or CAP_NET_ADMIN. Run with sudo, or grant the
 
 Results go to stdout and errors to stderr. Exit status is 0 on success, 1 on a runtime error (no such interface, no permission, bad OUI file) and 2 on a usage error (bad option or MAC address). macchanger-rs doesn't color its own output. `NO_COLOR` turns off the colors in `--help` and usage errors.
 
-The address is set with an RTM_NEWLINK message. If the link is up and the driver returns EBUSY, the link is brought down, changed and brought back up, and it prints that it did so. Links are not taken down otherwise.
+The address is set with an RTM_NEWLINK message. If the link is up and the driver returns EBUSY, the link is brought down, changed and brought back up, and it prints that it did so. If it can't be brought back up, that's an error (exit status 1) even when the address was changed. Links are not taken down otherwise.
 
 Setting an address was tested for real on dummy, veth and ifb interfaces in a throwaway user and network namespace (`make netns`), not on real hardware yet. None of those drivers refuses a live change, so taking the link down and back up on EBUSY is only covered by unit tests. Showing the current and permanent address was tested on loopback, ethernet, wireless and bridge interfaces.
 
