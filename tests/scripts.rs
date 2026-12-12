@@ -34,7 +34,10 @@ fn update(dir: &Path) -> (i32, String) {
         std::env::var("PATH").unwrap_or_default()
     );
     let o = Command::new("sh")
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/update-oui.sh"))
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/update-oui.sh"
+        ))
         .arg(dir.join("out/oui.csv"))
         .env("PATH", path)
         .output()
@@ -61,7 +64,11 @@ fn saves_a_good_download() {
     assert_eq!(rc, 0, "{stderr}");
     assert_eq!(files(&dir), ["oui.csv"]);
     let out = dir.join("out/oui.csv");
-    assert!(std::fs::read_to_string(&out).unwrap().ends_with("Intel,US\n"));
+    assert!(
+        std::fs::read_to_string(&out)
+            .unwrap()
+            .ends_with("Intel,US\n")
+    );
     // Readable by everyone, since the system wide copy is read by normal users.
     let mode = std::fs::metadata(&out).unwrap().permissions().mode();
     assert_eq!(mode & 0o644, 0o644, "{mode:o}");
@@ -74,7 +81,10 @@ fn failed_download_leaves_nothing_behind() {
     let (rc, _) = update(&dir);
     assert_ne!(rc, 0);
     assert_eq!(files(&dir), ["oui.csv"]);
-    assert_eq!(std::fs::read_to_string(dir.join("out/oui.csv")).unwrap(), "old");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("out/oui.csv")).unwrap(),
+        "old"
+    );
 }
 
 #[test]

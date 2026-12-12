@@ -64,7 +64,7 @@ pub fn new_address(
                 None => bail!("interface has no current address to keep the vendor from"),
             },
             Change::Another | Change::AnyVendor => {
-                let pick = u32::from_ne_bytes([r[0], r[1], r[2], 0]) as usize % pool.len();
+                let pick = u32::from_le_bytes([r[0], r[1], r[2], 0]) as usize % pool.len();
                 mac::with_vendor(pool[pick].oui, r)
             }
             Change::Permanent | Change::Set(_) => unreachable!(),
@@ -245,6 +245,23 @@ MA-L,02608C,3COM,US\n";
                 assert!(t.lookup(&m).is_some(), "{m}");
             }
         }
+    }
+
+    #[test]
+    fn vendor_pick_reaches_every_vendor() {
+        // The pick must not depend on byte order: with native order on a big endian
+        // machine the low byte is always 0 and most of the pool is never picked.
+        let csv = "Registry,Assignment,Organization Name,Organization Address\n\
+MA-L,ACDE48,One,US\nMA-L,AC0001,Two,US\nMA-L,AC0002,Three,US\n";
+        let t = VendorTable::with_ieee_text(csv, "test").unwrap();
+        let pool = t.of_kind(Kind::Any).len();
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..pool as u8 {
+            let mut rng = move || Ok([i, 0, 0, 1, 2, 3]);
+            let m = new_address(Change::AnyVendor, None, None, Kind::Any, &t, &mut rng).unwrap();
+            seen.insert(m.oui());
+        }
+        assert_eq!(seen.len(), pool);
     }
 
     #[test]
