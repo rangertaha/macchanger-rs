@@ -131,11 +131,13 @@ impl Netlink {
                         .get(..4)
                         .map(|b| i32::from_ne_bytes(b.try_into().unwrap()))
                         .unwrap_or(-libc::EIO);
-                    return if code == 0 {
-                        Ok(Vec::new())
-                    } else {
-                        Err(io::Error::from_raw_os_error(-code))
-                    };
+                    if code == 0 {
+                        return Ok(Vec::new());
+                    }
+                    // A negative errno. Anything else (or i32::MIN, which can't be
+                    // negated) is a malformed reply.
+                    let errno = code.checked_neg().filter(|&e| e > 0).unwrap_or(libc::EIO);
+                    return Err(io::Error::from_raw_os_error(errno));
                 }
                 return Ok(payload.to_vec());
             }
@@ -462,6 +464,19 @@ mod transact_tests {
         ack.extend_from_slice(&[0u8; NLMSG_HDRLEN]);
         reply(&peer, &build_message(NLMSG_ERROR, 0, 1, &ack, &[]));
         assert_eq!(nl.transact(&[0u8; NLMSG_HDRLEN]).unwrap(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn odd_error_codes_are_io_errors() {
+        // The kernel sends a negative errno. Anything else is a malformed reply.
+        for code in [i32::MIN, 5, i32::MAX] {
+            let (mut nl, peer) = fake();
+            let mut err = code.to_ne_bytes().to_vec();
+            err.extend_from_slice(&[0u8; NLMSG_HDRLEN]);
+            reply(&peer, &build_message(NLMSG_ERROR, 0, 1, &err, &[]));
+            let e = nl.transact(&[0u8; NLMSG_HDRLEN]).unwrap_err();
+            assert_eq!(e.raw_os_error(), Some(libc::EIO), "{code}");
+        }
     }
 
     #[test]
