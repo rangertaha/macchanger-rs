@@ -166,7 +166,7 @@ fn parse_builtin(text: &str) -> Result<Vec<Vendor>> {
 /// Parses the IEEE registry CSV (Registry,Assignment,Organization Name,Organization Address).
 /// Only MA-L rows are used, since those are the 24 bit OUIs.
 pub fn parse_ieee(text: &str) -> Result<Vec<Vendor>> {
-    let rows = parse_csv(text);
+    let rows = parse_csv(text.strip_prefix('\u{feff}').unwrap_or(text));
     let header = rows.first().context("empty file")?;
     if header.len() < 3 || header[0].trim() != "Registry" || header[1].trim() != "Assignment" {
         bail!("not an IEEE registry CSV (unexpected header)");
@@ -273,6 +273,13 @@ MA-L,333333,\"Quoted\"Tail Ltd,Here\n";
         assert_eq!(v[0].oui, [0x00, 0x1b, 0x21]);
         assert_eq!(v[0].name, "Intel Corporate");
         assert!(v.iter().all(|v| v.kind == Kind::Any));
+    }
+
+    #[test]
+    fn ieee_parser_skips_a_byte_order_mark() {
+        // Spreadsheet programs often save CSV as UTF-8 with a BOM.
+        let v = parse_ieee(&format!("\u{feff}{SAMPLE}")).unwrap();
+        assert_eq!(v.len(), 3);
     }
 
     #[test]
