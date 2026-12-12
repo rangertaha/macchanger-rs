@@ -432,6 +432,105 @@ mod transact_tests {
         assert_eq!(n, msg.len() as isize);
     }
 
+    /// Reads the request the "kernel" end received.
+    fn request(peer: &OwnedFd) -> Vec<u8> {
+        let mut buf = vec![0u8; 4096];
+        let n = unsafe { libc::recv(peer.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), 0) };
+        assert!(n > 0);
+        buf.truncate(n as usize);
+        buf
+    }
+
+    fn ack(peer: &OwnedFd, seq: u32, code: i32) {
+        let mut body = code.to_ne_bytes().to_vec();
+        body.extend_from_slice(&[0u8; NLMSG_HDRLEN]);
+        reply(peer, &build_message(NLMSG_ERROR, 0, seq, &body, &[]));
+    }
+
+    fn header(msg: &[u8]) -> (u16, u16, u32) {
+        (
+            u16::from_ne_bytes(msg[4..6].try_into().unwrap()),
+            u16::from_ne_bytes(msg[6..8].try_into().unwrap()),
+            u32::from_ne_bytes(msg[8..12].try_into().unwrap()),
+        )
+    }
+
+    #[test]
+    fn set_address_sends_ifla_address_and_waits_for_the_ack() {
+        let (mut nl, peer) = fake();
+        // The ACK is queued first: the request goes out with the next sequence number.
+        ack(&peer, 2, 0);
+        let mac: MacAddr = "02:11:22:33:44:55".parse().unwrap();
+        nl.set_address(7, mac).unwrap();
+        let msg = request(&peer);
+        assert_eq!(header(&msg), (RTM_NEWLINK, NLM_F_REQUEST | NLM_F_ACK, 2));
+        let (_, _, payload) = split_messages(&msg)[0];
+        assert_eq!(payload[..IFINFOMSG_LEN], ifinfomsg(7, 0, 0));
+        assert_eq!(
+            parse_attrs(&payload[IFINFOMSG_LEN..]),
+            [(IFLA_ADDRESS, &mac.0[..])]
+        );
+    }
+
+    #[test]
+    fn set_up_only_changes_the_up_flag() {
+        for (up, flags) in [(true, IFF_UP), (false, 0)] {
+            let (mut nl, peer) = fake();
+            ack(&peer, 2, 0);
+            nl.set_up(3, up).unwrap();
+            let msg = request(&peer);
+            assert_eq!(header(&msg), (RTM_NEWLINK, NLM_F_REQUEST | NLM_F_ACK, 2));
+            let (_, _, payload) = split_messages(&msg)[0];
+            // Only IFF_UP is in the change mask, so other flags are left alone.
+            assert_eq!(payload, ifinfomsg(3, flags, IFF_UP));
+        }
+    }
+
+    #[test]
+    fn set_errors_come_from_the_ack() {
+        let (mut nl, peer) = fake();
+        ack(&peer, 2, -libc::EBUSY);
+        let mac: MacAddr = "02:11:22:33:44:55".parse().unwrap();
+        let e = nl.set_address(7, mac).unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(libc::EBUSY));
+    }
+
+    #[test]
+    fn get_link_asks_by_name_and_parses_the_reply() {
+        let (mut nl, peer) = fake();
+        reply(
+            &peer,
+            &build_message(
+                RTM_NEWLINK,
+                0,
+                2,
+                &ifinfomsg(4, IFF_UP, 0),
+                &[
+                    (IFLA_IFNAME, b"eth9\0"),
+                    (IFLA_ADDRESS, &[0x02, 0, 0, 0, 0, 4]),
+                ],
+            ),
+        );
+        let link = nl.get_link("eth9").unwrap();
+        assert_eq!((link.index, link.name.as_str()), (4, "eth9"));
+        let msg = request(&peer);
+        assert_eq!(header(&msg), (RTM_GETLINK, NLM_F_REQUEST, 2));
+        let (_, _, payload) = split_messages(&msg)[0];
+        assert_eq!(
+            parse_attrs(&payload[IFINFOMSG_LEN..]),
+            [(IFLA_IFNAME, &b"eth9\0"[..])]
+        );
+    }
+
+    #[test]
+    fn get_link_with_an_empty_reply_is_invalid_data() {
+        let (mut nl, peer) = fake();
+        ack(&peer, 2, 0);
+        let e = nl.get_link("eth9").unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(e.to_string(), "bad RTM_NEWLINK reply");
+    }
+
     #[test]
     fn reads_replies_larger_than_the_buffer() {
         let (mut nl, peer) = fake();
