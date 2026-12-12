@@ -110,15 +110,14 @@ impl Netlink {
         }
         let mut buf = vec![0u8; 32 * 1024];
         loop {
-            let n = unsafe { libc::recv(fd, buf.as_mut_ptr().cast(), buf.len(), 0) };
-            if n < 0 {
-                let err = io::Error::last_os_error();
-                if err.kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(err);
+            // Peek with MSG_TRUNC for the full datagram size, so a reply bigger than
+            // the buffer (many altnames, VFs) isn't cut off and waited for forever.
+            let size = recv_retry(fd, &mut buf, libc::MSG_PEEK | libc::MSG_TRUNC)?;
+            if size > buf.len() {
+                buf.resize(size, 0);
             }
-            for (kind, seq, payload) in split_messages(&buf[..n as usize]) {
+            let n = recv_retry(fd, &mut buf, 0)?;
+            for (kind, seq, payload) in split_messages(&buf[..n]) {
                 if seq != self.seq {
                     continue;
                 }
@@ -135,6 +134,20 @@ impl Netlink {
                 }
                 return Ok(payload.to_vec());
             }
+        }
+    }
+}
+
+/// recv() that retries on EINTR and returns the byte count.
+fn recv_retry(fd: libc::c_int, buf: &mut [u8], flags: libc::c_int) -> io::Result<usize> {
+    loop {
+        let n = unsafe { libc::recv(fd, buf.as_mut_ptr().cast(), buf.len(), flags) };
+        if n >= 0 {
+            return Ok(n as usize);
+        }
+        let err = io::Error::last_os_error();
+        if err.kind() != io::ErrorKind::Interrupted {
+            return Err(err);
         }
     }
 }
@@ -295,5 +308,85 @@ mod tests {
             let err = nl.get_link(name).unwrap_err();
             assert_eq!(err.raw_os_error(), Some(libc::ENODEV));
         }
+    }
+}
+
+#[cfg(test)]
+mod transact_tests {
+    use super::*;
+
+    /// A Netlink whose "kernel" is the other end of a datagram socketpair.
+    fn fake() -> (Netlink, OwnedFd) {
+        let mut fds = [0; 2];
+        let rc = unsafe {
+            libc::socketpair(
+                libc::AF_UNIX,
+                libc::SOCK_DGRAM | libc::SOCK_CLOEXEC,
+                0,
+                fds.as_mut_ptr(),
+            )
+        };
+        assert_eq!(rc, 0);
+        let ours = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+        let peer = unsafe { OwnedFd::from_raw_fd(fds[1]) };
+        // Fail instead of hanging if a reply is never accepted.
+        let tv = libc::timeval {
+            tv_sec: 2,
+            tv_usec: 0,
+        };
+        let rc = unsafe {
+            libc::setsockopt(
+                ours.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_RCVTIMEO,
+                (&tv as *const libc::timeval).cast(),
+                std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+            )
+        };
+        assert_eq!(rc, 0);
+        (Netlink { fd: ours, seq: 1 }, peer)
+    }
+
+    fn reply(peer: &OwnedFd, msg: &[u8]) {
+        let n = unsafe { libc::send(peer.as_raw_fd(), msg.as_ptr().cast(), msg.len(), 0) };
+        assert_eq!(n, msg.len() as isize);
+    }
+
+    #[test]
+    fn reads_replies_larger_than_the_buffer() {
+        let (mut nl, peer) = fake();
+        // A link with many long altnames easily passes 32 KiB.
+        let big = vec![b'x'; 60 * 1024];
+        let msg = build_message(
+            RTM_NEWLINK,
+            0,
+            1,
+            &ifinfomsg(9, IFF_UP, 0),
+            &[
+                (IFLA_IFNAME, b"d0\0"),
+                (IFLA_ADDRESS, &[0x02, 0, 0, 0, 0, 9]),
+                (0x40, &big[..60000]),
+            ],
+        );
+        assert!(msg.len() > 32 * 1024);
+        reply(&peer, &msg);
+        let payload = nl.transact(&[0u8; NLMSG_HDRLEN]).unwrap();
+        let link = parse_link(&payload).unwrap();
+        assert_eq!(link.name, "d0");
+        assert_eq!(link.address.unwrap().to_string(), "02:00:00:00:00:09");
+    }
+
+    #[test]
+    fn skips_stale_replies_and_reports_errors() {
+        let (mut nl, peer) = fake();
+        let stale = build_message(RTM_NEWLINK, 0, 7, &ifinfomsg(1, 0, 0), &[]);
+        let mut err = Vec::new();
+        err.extend_from_slice(&(-libc::EBUSY).to_ne_bytes());
+        err.extend_from_slice(&[0u8; NLMSG_HDRLEN]);
+        let err = build_message(NLMSG_ERROR, 0, 1, &err, &[]);
+        reply(&peer, &stale);
+        reply(&peer, &err);
+        let e = nl.transact(&[0u8; NLMSG_HDRLEN]).unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(libc::EBUSY));
     }
 }
