@@ -168,3 +168,60 @@ fn bad_oui_files() {
         o.stderr
     );
 }
+
+#[test]
+fn user_oui_file_is_loaded_and_oui_file_wins() {
+    let data = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("e2e-xdg-data");
+    let dir = data.join("macchanger-rs");
+    std::fs::create_dir_all(&dir).unwrap();
+    let user = dir.join("oui.csv");
+    std::fs::write(
+        &user,
+        "Registry,Assignment,Organization Name,Organization Address\nMA-L,ACDE49,User File Vendor,US\n",
+    )
+    .unwrap();
+    let list = |extra: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_macchanger-rs"))
+            .args(["-l", "vendor"])
+            .args(extra)
+            .env_remove("MACCHANGER_OUI_FILE")
+            .env("XDG_DATA_HOME", &data)
+            .output()
+            .unwrap()
+    };
+    let o = list(&[]);
+    assert!(o.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "ac:de:49  any       User File Vendor\n"
+    );
+    assert_eq!(
+        summary(&String::from_utf8_lossy(&o.stderr)).2,
+        user.to_string_lossy()
+    );
+
+    let path = fixture("oui.csv");
+    let o = list(&["--oui-file", &path]);
+    assert!(!String::from_utf8_lossy(&o.stdout).contains("User File Vendor"));
+    assert_eq!(summary(&String::from_utf8_lossy(&o.stderr)).2, path);
+}
+
+#[test]
+fn broken_user_oui_file_is_a_runtime_error() {
+    let data = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("e2e-xdg-broken");
+    std::fs::create_dir_all(data.join("macchanger-rs")).unwrap();
+    std::fs::write(data.join("macchanger-rs/oui.csv"), "<html></html>\n").unwrap();
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_macchanger-rs"))
+        .arg("lo")
+        .env_remove("MACCHANGER_OUI_FILE")
+        .env("XDG_DATA_HOME", &data)
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        stderr.starts_with("error: can't parse OUI file "),
+        "{stderr}"
+    );
+    assert!(stderr.contains("not an IEEE registry CSV"), "{stderr}");
+}

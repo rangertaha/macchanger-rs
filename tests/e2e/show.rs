@@ -55,6 +55,26 @@ fn unknown_interface() {
 }
 
 #[test]
+fn bad_interface_names() {
+    let long = "x".repeat(40);
+    let too_long = "x".repeat(200);
+    for name in ["a/b", "", &long, &too_long] {
+        let o = run(&[name]);
+        assert_eq!(o.code, 1, "{name}");
+        assert!(o.stdout.is_empty());
+        assert_eq!(o.stderr, format!("error: no such interface: {name}\n"));
+    }
+}
+
+#[test]
+fn json_is_only_for_show() {
+    // With a change mode --json is ignored and the normal text is printed.
+    let o = run(&["--json", "-m", "02:00:00:00:00:01", "-n", "lo"]);
+    o.ok();
+    assert!(o.stdout.starts_with("Current MAC:   "), "{}", o.stdout);
+}
+
+#[test]
 fn interface_is_required() {
     let o = run(&[]);
     assert_eq!(o.code, 2);
