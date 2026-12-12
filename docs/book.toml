@@ -1,0 +1,11 @@
+[book]
+title = "macchanger-rs"
+authors = ["Rangertaha"]
+language = "en"
+src = "."
+
+[build]
+build-dir = "../target/book"
+
+[output.html]
+git-repository-url = "https://github.com/rangertaha/macchanger-rs"
