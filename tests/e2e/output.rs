@@ -60,3 +60,15 @@ fn full_disk_is_a_runtime_error() {
         );
     }
 }
+
+#[test]
+fn full_stderr_is_not_a_panic() {
+    let full = || std::fs::File::create("/dev/full").unwrap();
+    // The summary line of -l goes to stderr, the listing itself still works.
+    let out = command(&["-l", "vmware"]).stderr(full()).output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("VMware"));
+    // An error still gives exit status 1, not 101 from a panic.
+    let out = command(&["nosuchif0"]).stderr(full()).output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+}

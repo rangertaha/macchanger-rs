@@ -36,6 +36,14 @@ macro_rules! out {
     };
 }
 
+/// eprintln! that ignores write errors: with stderr full or closed there is nowhere
+/// to report them, and the exit status still tells.
+macro_rules! err {
+    ($($arg:tt)*) => {
+        let _ = writeln!(io::stderr(), $($arg)*);
+    };
+}
+
 fn main() -> ExitCode {
     // Like other command line tools, end quietly when the reader of stdout goes away
     // (`macchanger-rs -l | head`). Rust ignores SIGPIPE by default.
@@ -44,7 +52,7 @@ fn main() -> ExitCode {
     match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e:#}");
+            err!("error: {e:#}");
             ExitCode::FAILURE
         }
     }
@@ -58,7 +66,7 @@ fn run(cli: &Cli) -> Result<()> {
         for v in &found {
             out!("{}  {:<8}  {}", v.oui_string(), v.kind.as_str(), v.name);
         }
-        eprintln!(
+        err!(
             "{} of {} vendors ({})",
             found.len(),
             vendors.len(),
@@ -122,9 +130,9 @@ fn run(cli: &Cli) -> Result<()> {
     let result = apply(&mut nl, &link, new, &mut io::stdout());
     if let Some(sig) = deferred.pending() {
         if let Err(e) = &result {
-            eprintln!("error: {e:#}");
+            err!("error: {e:#}");
         }
-        eprintln!(
+        err!(
             "error: interrupted by {}, stopped after the change of {} finished",
             sys::signal_name(sig),
             link.name
