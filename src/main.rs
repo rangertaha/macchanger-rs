@@ -10,7 +10,7 @@ use macchanger_rs::cli::Cli;
 use macchanger_rs::mac::MacAddr;
 use macchanger_rs::netlink::{Link, Netlink};
 use macchanger_rs::oui::{self, Kind, VendorTable};
-use macchanger_rs::{new_address, sys};
+use macchanger_rs::{apply, new_address, sys};
 
 #[derive(Serialize)]
 struct AddrJson<'a> {
@@ -116,7 +116,7 @@ fn run(cli: &Cli) -> Result<()> {
         return Ok(());
     }
 
-    apply(&mut nl, &link, new)?;
+    apply(&mut nl, &link, new, &mut io::stdout())?;
 
     let after = nl.get_link(name).map_err(|e| link_error(name, e))?;
     if after.address != Some(new) {
@@ -153,29 +153,6 @@ fn permanent_address(link: &Link) -> Option<MacAddr> {
         .ok()
         .flatten()
         .or(link.perm_address.filter(|m| !m.is_zero()))
-}
-
-/// Sets the address, taking the link down first only if the driver refuses a live change.
-fn apply(nl: &mut Netlink, link: &Link, new: MacAddr) -> Result<()> {
-    match nl.set_address(link.index, new) {
-        Ok(()) => return Ok(()),
-        Err(e) if e.raw_os_error() == Some(libc::EBUSY) && link.is_up() => {}
-        Err(e) => return Err(set_error(&link.name, e)),
-    }
-
-    out!("{} refused a live change, bringing it down", link.name);
-    nl.set_up(link.index, false)
-        .map_err(|e| set_error(&link.name, e))
-        .context("can't bring the link down")?;
-    let result = nl
-        .set_address(link.index, new)
-        .map_err(|e| set_error(&link.name, e));
-    let up = nl.set_up(link.index, true);
-    match &up {
-        Ok(()) => out!("{} is back up", link.name),
-        Err(e) => eprintln!("warning: can't bring {} back up: {e}", link.name),
-    }
-    result
 }
 
 fn show(
@@ -245,16 +222,5 @@ fn link_error(name: &str, e: io::Error) -> anyhow::Error {
     match e.raw_os_error() {
         Some(libc::ENODEV) => anyhow!("no such interface: {name}"),
         _ => anyhow!("can't read interface {name}: {e}"),
-    }
-}
-
-fn set_error(name: &str, e: io::Error) -> anyhow::Error {
-    match e.raw_os_error() {
-        Some(libc::EPERM) | Some(libc::EACCES) => {
-            anyhow!("permission denied on {name}: needs root or CAP_NET_ADMIN")
-        }
-        Some(libc::EOPNOTSUPP) => anyhow!("the driver for {name} doesn't support changing the MAC"),
-        Some(libc::EADDRNOTAVAIL) => anyhow!("{name} rejected the address"),
-        _ => anyhow!("can't change the MAC of {name}: {e}"),
     }
 }

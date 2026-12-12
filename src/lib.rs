@@ -4,9 +4,12 @@ pub mod netlink;
 pub mod oui;
 pub mod sys;
 
-use anyhow::{Result, bail};
+use std::io::{self, Write};
+
+use anyhow::{Context, Result, anyhow, bail};
 
 use mac::MacAddr;
+use netlink::{Link, Netlink};
 use oui::{Kind, VendorTable};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +74,71 @@ pub fn new_address(
         }
     }
     bail!("couldn't generate an address different from the current one")
+}
+
+/// The two link changes `apply` needs, so the down/up handling can be tested without a kernel.
+pub trait LinkControl {
+    fn set_address(&mut self, index: i32, mac: MacAddr) -> io::Result<()>;
+    fn set_up(&mut self, index: i32, up: bool) -> io::Result<()>;
+}
+
+impl LinkControl for Netlink {
+    fn set_address(&mut self, index: i32, mac: MacAddr) -> io::Result<()> {
+        Netlink::set_address(self, index, mac)
+    }
+
+    fn set_up(&mut self, index: i32, up: bool) -> io::Result<()> {
+        Netlink::set_up(self, index, up)
+    }
+}
+
+/// Sets the address, taking the link down first only if the driver refuses a live change.
+pub fn apply(
+    nl: &mut dyn LinkControl,
+    link: &Link,
+    new: MacAddr,
+    out: &mut dyn Write,
+) -> Result<()> {
+    match nl.set_address(link.index, new) {
+        Ok(()) => return Ok(()),
+        Err(e) if e.raw_os_error() == Some(libc::EBUSY) && link.is_up() => {}
+        Err(e) => return Err(set_error(&link.name, e)),
+    }
+
+    writeln!(out, "{} refused a live change, bringing it down", link.name)
+        .context("can't write to stdout")?;
+    nl.set_up(link.index, false)
+        .map_err(|e| set_error(&link.name, e))
+        .context("can't bring the link down")?;
+    let result = nl
+        .set_address(link.index, new)
+        .map_err(|e| set_error(&link.name, e));
+    // Bring the link back up whether or not the change worked, and fail if it stays down.
+    match (result, nl.set_up(link.index, true)) {
+        (result, Ok(())) => {
+            writeln!(out, "{} is back up", link.name).context("can't write to stdout")?;
+            result
+        }
+        (Ok(()), Err(e)) => bail!(
+            "the MAC was changed, but {} can't be brought back up: {e}",
+            link.name
+        ),
+        (Err(set), Err(e)) => Err(set.context(format!(
+            "{} was left down, it can't be brought back up: {e}",
+            link.name
+        ))),
+    }
+}
+
+pub fn set_error(name: &str, e: io::Error) -> anyhow::Error {
+    match e.raw_os_error() {
+        Some(libc::EPERM) | Some(libc::EACCES) => {
+            anyhow!("permission denied on {name}: needs root or CAP_NET_ADMIN")
+        }
+        Some(libc::EOPNOTSUPP) => anyhow!("the driver for {name} doesn't support changing the MAC"),
+        Some(libc::EADDRNOTAVAIL) => anyhow!("{name} rejected the address"),
+        _ => anyhow!("can't change the MAC of {name}: {e}"),
+    }
 }
 
 #[cfg(test)]
@@ -206,5 +274,116 @@ MA-L,02608C,3COM,US\n";
             new_address(Change::Set(ok), None, None, Kind::Any, &t, &mut counter()).unwrap(),
             ok
         );
+    }
+
+    /// Scripted link: each call takes the next result, and calls are recorded.
+    struct FakeLink {
+        results: Vec<io::Result<()>>,
+        calls: Vec<String>,
+    }
+
+    impl FakeLink {
+        fn new(results: Vec<Option<i32>>) -> Self {
+            FakeLink {
+                results: results
+                    .into_iter()
+                    .rev()
+                    .map(|r| r.map_or(Ok(()), |e| Err(io::Error::from_raw_os_error(e))))
+                    .collect(),
+                calls: Vec::new(),
+            }
+        }
+
+        fn next(&mut self, call: String) -> io::Result<()> {
+            self.calls.push(call);
+            self.results.pop().expect("unexpected call")
+        }
+    }
+
+    impl LinkControl for FakeLink {
+        fn set_address(&mut self, index: i32, mac: MacAddr) -> io::Result<()> {
+            self.next(format!("address {index} {mac}"))
+        }
+
+        fn set_up(&mut self, index: i32, up: bool) -> io::Result<()> {
+            self.next(format!("{} {index}", if up { "up" } else { "down" }))
+        }
+    }
+
+    fn link(up: bool) -> Link {
+        Link {
+            index: 4,
+            name: "eth9".into(),
+            link_type: 1,
+            flags: u32::from(up),
+            address: Some(mac("00:1b:21:01:02:03")),
+            perm_address: None,
+        }
+    }
+
+    const NEW: &str = "02:00:00:00:00:01";
+
+    fn run_apply(up: bool, results: Vec<Option<i32>>) -> (Result<()>, Vec<String>, String) {
+        let mut fake = FakeLink::new(results);
+        let mut out = Vec::new();
+        let r = apply(&mut fake, &link(up), mac(NEW), &mut out);
+        assert!(fake.results.is_empty(), "results left over");
+        (r, fake.calls, String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn apply_live_change() {
+        let (r, calls, out) = run_apply(true, vec![None]);
+        r.unwrap();
+        assert_eq!(calls, [format!("address 4 {NEW}")]);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn apply_busy_link_goes_down_and_back_up() {
+        let (r, calls, out) = run_apply(true, vec![Some(libc::EBUSY), None, None, None]);
+        r.unwrap();
+        assert_eq!(
+            calls,
+            [
+                format!("address 4 {NEW}"),
+                "down 4".into(),
+                format!("address 4 {NEW}"),
+                "up 4".into()
+            ]
+        );
+        assert_eq!(
+            out,
+            "eth9 refused a live change, bringing it down\neth9 is back up\n"
+        );
+    }
+
+    #[test]
+    fn apply_failure_while_down_still_brings_link_up() {
+        let (r, calls, _) = run_apply(
+            true,
+            vec![Some(libc::EBUSY), None, Some(libc::EADDRNOTAVAIL), None],
+        );
+        assert_eq!(r.unwrap_err().to_string(), "eth9 rejected the address");
+        assert_eq!(calls.last().unwrap(), "up 4");
+    }
+
+    #[test]
+    fn apply_fails_when_link_stays_down() {
+        let (r, _, out) = run_apply(true, vec![Some(libc::EBUSY), None, None, Some(libc::EIO)]);
+        let err = format!("{:#}", r.unwrap_err());
+        assert!(err.contains("eth9") && err.contains("back up"), "{err}");
+        assert!(!out.contains("is back up"), "{out}");
+    }
+
+    #[test]
+    fn apply_does_not_take_down_links_for_other_errors() {
+        let (r, calls, _) = run_apply(true, vec![Some(libc::EOPNOTSUPP)]);
+        assert!(r.is_err());
+        assert_eq!(calls.len(), 1);
+        // A down link that is busy isn't toggled either.
+        let (r, calls, _) = run_apply(false, vec![Some(libc::EBUSY)]);
+        assert!(r.is_err());
+        assert_eq!(calls.len(), 1);
     }
 }
