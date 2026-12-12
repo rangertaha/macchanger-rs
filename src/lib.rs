@@ -41,11 +41,13 @@ pub fn new_address(
         return Ok(m.validate()?);
     }
 
-    let pool = match change {
+    let mut pool = match change {
         Change::Another => vendors.of_kind(kind),
         Change::AnyVendor => vendors.of_kind(Kind::Any),
         _ => Vec::new(),
     };
+    // A few old registry entries have the multicast or locally administered bit set.
+    pool.retain(|v| v.oui[0] & 0b11 == 0);
     if matches!(change, Change::Another | Change::AnyVendor) && pool.is_empty() {
         bail!("no vendors to pick from");
     }
@@ -156,6 +158,25 @@ mod tests {
         .unwrap();
         assert!(t.lookup(&m).is_some());
         assert!(!m.is_local());
+    }
+
+    #[test]
+    fn vendor_modes_skip_locally_administered_ouis() {
+        // Some old MA-L assignments (DEC's AA:00:00, 3Com's 02:60:8C) have the
+        // locally administered bit set and don't look like a vendor address.
+        let csv = "Registry,Assignment,Organization Name,Organization Address\n\
+MA-L,AA0000,DIGITAL EQUIPMENT CORPORATION,US\n\
+MA-L,02608C,3COM,US\n";
+        let t = VendorTable::with_ieee_text(csv, "test").unwrap();
+        for change in [Change::Another, Change::AnyVendor] {
+            for i in 0..1024u16 {
+                let [lo, hi] = i.to_le_bytes();
+                let mut rng = move || Ok([lo, hi, 0, 1, 2, 3]);
+                let m = new_address(change, None, None, Kind::Any, &t, &mut rng).unwrap();
+                assert!(!m.is_local(), "{change:?} picked {m}");
+                assert!(t.lookup(&m).is_some(), "{m}");
+            }
+        }
     }
 
     #[test]
