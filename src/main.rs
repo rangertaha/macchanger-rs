@@ -224,3 +224,47 @@ fn link_error(name: &str, e: io::Error) -> anyhow::Error {
         _ => anyhow!("can't read interface {name}: {e}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_errors() {
+        let err = |code| link_error("eth9", io::Error::from_raw_os_error(code)).to_string();
+        assert_eq!(err(libc::ENODEV), "no such interface: eth9");
+        assert!(
+            err(libc::EIO).starts_with("can't read interface eth9: "),
+            "{}",
+            err(libc::EIO)
+        );
+        let bad = io::Error::new(io::ErrorKind::InvalidData, "bad RTM_NEWLINK reply");
+        assert_eq!(
+            link_error("eth9", bad).to_string(),
+            "can't read interface eth9: bad RTM_NEWLINK reply"
+        );
+    }
+
+    #[test]
+    fn describe_notes() {
+        let t = VendorTable::builtin();
+        let d = |s: &str| describe(Some(s.parse().unwrap()), &t);
+        assert_eq!(describe(None, &t), "none");
+        assert_eq!(d("00:00:00:00:00:00"), "00:00:00:00:00:00 (no address)");
+        assert_eq!(
+            d("02:50:56:00:00:01"),
+            "02:50:56:00:00:01 (locally administered)"
+        );
+        assert_eq!(d("00:50:56:00:00:01"), "00:50:56:00:00:01 (VMware, Inc.)");
+        assert_eq!(d("00:00:01:00:00:01"), "00:00:01:00:00:01 (unknown vendor)");
+        // A multicast address has no vendor, even with a known OUI.
+        assert_eq!(d("01:50:56:00:00:01"), "01:50:56:00:00:01 (unknown vendor)");
+    }
+
+    #[test]
+    fn interface_kinds() {
+        assert_eq!(iface_kind(Kind::Any), "other");
+        assert_eq!(iface_kind(Kind::Wired), "wired");
+        assert_eq!(iface_kind(Kind::Wireless), "wireless");
+    }
+}
