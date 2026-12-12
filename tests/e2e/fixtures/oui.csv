@@ -1,0 +1,6 @@
+Registry,Assignment,Organization Name,Organization Address
+MA-L,ACDE48,Example Wired Corp,1 Test Street Testville US 00000
+MA-L,AC0001,"Example Radio, Inc.","2 Test Road
+Second Line US 00000"
+MA-L,005056,"Renamed ""VMware"" Entry",Somewhere US 00000
+MA-M,ACDE48A,Ignored MA-M Entry,Nowhere US 00000
