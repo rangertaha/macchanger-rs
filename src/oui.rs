@@ -469,3 +469,104 @@ MA-L,286FB9,Nokia   Shanghai\tBell";
         assert_eq!(t.lookup(&m).unwrap().name, "Nokia Shanghai Bell Co., Ltd.");
     }
 }
+
+#[cfg(test)]
+mod props {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// Writes rows the RFC 4180 way: every field quoted, quotes doubled.
+    fn write_csv(rows: &[Vec<String>], eol: &str, trailing: bool) -> String {
+        let lines: Vec<String> = rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|f| format!("\"{}\"", f.replace('"', "\"\"")))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .collect();
+        let mut text = lines.join(eol);
+        if trailing && !rows.is_empty() {
+            text.push_str(eol);
+        }
+        text
+    }
+
+    fn field() -> impl Strategy<Value = String> {
+        "[a-zA-Z0-9 ,\"\r\n.é]{0,12}"
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn quoted_fields_round_trip(
+            rows in prop::collection::vec(prop::collection::vec(field(), 1..5), 0..6),
+            crlf: bool,
+            trailing: bool,
+        ) {
+            let text = write_csv(&rows, if crlf { "\r\n" } else { "\n" }, trailing);
+            prop_assert_eq!(parse_csv(&text), rows, "{:?}", text);
+        }
+
+        #[test]
+        fn plain_fields_round_trip(
+            rows in prop::collection::vec(prop::collection::vec("[a-zA-Z0-9 .]{1,10}", 1..5), 0..6),
+        ) {
+            let text: String = rows.iter().map(|r| r.join(",") + "\n").collect();
+            prop_assert_eq!(parse_csv(&text), rows);
+        }
+
+        #[test]
+        fn csv_never_panics(text in "(?s).{0,200}") {
+            let _ = parse_csv(&text);
+            let _ = parse_ieee(&text);
+            let _ = parse_builtin(&text);
+        }
+
+        #[test]
+        fn csv_like_input_never_panics(text in "[\",\r\na-fA-F0-9\u{feff}-]{0,200}") {
+            let ieee = format!("Registry,Assignment,Organization Name\n{text}");
+            if let Ok(t) = VendorTable::with_ieee_text(&ieee, "test") {
+                prop_assert!(t.len() >= VendorTable::builtin().len());
+            }
+        }
+
+        #[test]
+        fn ieee_rows_are_read_back(
+            entries in prop::collection::btree_map(any::<[u8; 3]>(), "[A-Za-z0-9.,\" ]{1,20}", 1..10),
+        ) {
+            let mut text = String::from("Registry,Assignment,Organization Name,Organization Address\r\n");
+            for (oui, name) in &entries {
+                text.push_str(&format!(
+                    "MA-L,{:02X}{:02X}{:02X},\"{}\",\"Somewhere, \"\"Here\"\"\"\r\n",
+                    oui[0], oui[1], oui[2], name.replace('"', "\"\"")
+                ));
+            }
+            let vendors = parse_ieee(&text).unwrap();
+            prop_assert_eq!(vendors.len(), entries.len());
+            for (v, (oui, name)) in vendors.iter().zip(&entries) {
+                prop_assert_eq!(&v.oui, oui);
+                prop_assert_eq!(&v.name, &name.split_whitespace().collect::<Vec<_>>().join(" "));
+            }
+        }
+
+        #[test]
+        fn search_matches_names_and_ouis(term in "\\PC{0,12}", pick: prop::sample::Index) {
+            let t = VendorTable::builtin();
+            let found = t.search(&term);
+            let needle = term.trim().to_lowercase();
+            for v in &found {
+                let hex = v.oui_string().replace(':', "");
+                let digits: String = needle.chars().filter(|c| !matches!(c, ':' | '-' | '.')).collect();
+                prop_assert!(v.name.to_lowercase().contains(&needle) || hex.starts_with(&digits));
+            }
+            let v = t.vendors.values().nth(pick.index(t.len())).unwrap();
+            let oui = v.oui_string();
+            for form in [oui.clone(), oui.replace(':', ""), oui.replace(':', "-"), oui[..5].to_uppercase()] {
+                prop_assert!(t.search(&form).contains(&v), "{}", form);
+            }
+        }
+    }
+}
