@@ -519,6 +519,29 @@ mod transact_tests {
         assert!(e.raw_os_error().is_some(), "{e}");
     }
 
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(64))]
+
+        /// Any error code in a reply to our request is Ok (0) or an errno, never a panic.
+        #[test]
+        fn any_error_reply_is_handled(code: i32, extra in proptest::collection::vec(0u8.., 0..20)) {
+            let (mut nl, peer) = fake();
+            let mut err = code.to_ne_bytes().to_vec();
+            err.extend(extra);
+            reply(&peer, &build_message(NLMSG_ERROR, 0, 1, &err, &[]));
+            match nl.transact(&[0u8; NLMSG_HDRLEN]) {
+                Ok(payload) => proptest::prop_assert!(code == 0 && payload.is_empty()),
+                Err(e) => {
+                    let errno = e.raw_os_error().unwrap();
+                    proptest::prop_assert!(errno > 0);
+                    if code < 0 && code != i32::MIN {
+                        proptest::prop_assert_eq!(errno, -code);
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn skips_stale_replies_and_reports_errors() {
         let (mut nl, peer) = fake();
@@ -531,5 +554,102 @@ mod transact_tests {
         reply(&peer, &err);
         let e = nl.transact(&[0u8; NLMSG_HDRLEN]).unwrap_err();
         assert_eq!(e.raw_os_error(), Some(libc::EBUSY));
+    }
+}
+
+#[cfg(test)]
+mod props {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn attrs() -> impl Strategy<Value = Vec<(u16, Vec<u8>)>> {
+        prop::collection::vec(
+            (0u16..0x4000, prop::collection::vec(any::<u8>(), 0..40)),
+            0..8,
+        )
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn messages_and_attributes_round_trip(
+            kind: u16,
+            flags: u16,
+            seq: u32,
+            index: i32,
+            ifflags: u32,
+            change: u32,
+            attrs in attrs(),
+        ) {
+            let refs: Vec<(u16, &[u8])> = attrs.iter().map(|(t, d)| (*t, d.as_slice())).collect();
+            let body = ifinfomsg(index, ifflags, change);
+            let msg = build_message(kind, flags, seq, &body, &refs);
+            prop_assert_eq!(msg.len() % 4, 0);
+            prop_assert_eq!(u16::from_ne_bytes([msg[6], msg[7]]), flags);
+            let msgs = split_messages(&msg);
+            prop_assert_eq!(msgs.len(), 1);
+            let (k, s, payload) = msgs[0];
+            prop_assert_eq!((k, s), (kind, seq));
+            prop_assert_eq!(&payload[..IFINFOMSG_LEN], &body[..]);
+            prop_assert_eq!(parse_attrs(&payload[IFINFOMSG_LEN..]), refs);
+        }
+
+        #[test]
+        fn link_fields_round_trip(
+            index: i32,
+            ifflags: u32,
+            name in "[a-z0-9._-]{1,15}",
+            address: Option<[u8; 6]>,
+            perm: Option<[u8; 6]>,
+        ) {
+            let mut name_attr = name.clone().into_bytes();
+            name_attr.push(0);
+            let mut refs: Vec<(u16, &[u8])> = vec![(IFLA_IFNAME, &name_attr)];
+            if let Some(a) = &address {
+                refs.push((IFLA_ADDRESS, a));
+            }
+            if let Some(p) = &perm {
+                refs.push((IFLA_PERM_ADDRESS, p));
+            }
+            let msg = build_message(RTM_NEWLINK, 0, 1, &ifinfomsg(index, ifflags, 0), &refs);
+            let link = parse_link(split_messages(&msg)[0].2).unwrap();
+            prop_assert_eq!(link.index, index);
+            prop_assert_eq!(link.flags, ifflags);
+            prop_assert_eq!(link.is_up(), ifflags & IFF_UP != 0);
+            prop_assert_eq!(link.name, name);
+            prop_assert_eq!(link.address, address.map(MacAddr));
+            prop_assert_eq!(link.perm_address, perm.map(MacAddr));
+        }
+
+        #[test]
+        fn parsers_never_panic(bytes in prop::collection::vec(any::<u8>(), 0..300)) {
+            for (_, _, payload) in split_messages(&bytes) {
+                prop_assert!(payload.len() + NLMSG_HDRLEN <= bytes.len());
+                let _ = parse_link(payload);
+            }
+            for (_, data) in parse_attrs(&bytes) {
+                prop_assert!(data.len() + 4 <= bytes.len());
+            }
+            let _ = parse_link(&bytes);
+        }
+
+        #[test]
+        fn split_finds_every_message(
+            parts in prop::collection::vec((any::<u16>(), any::<u32>(), prop::collection::vec(any::<u8>(), 0..30)), 0..6),
+        ) {
+            let mut buf = Vec::new();
+            for (kind, seq, body) in &parts {
+                buf.extend(build_message(*kind, 0, *seq, body, &[]));
+            }
+            let msgs = split_messages(&buf);
+            prop_assert_eq!(msgs.len(), parts.len());
+            for ((k, s, payload), (kind, seq, body)) in msgs.into_iter().zip(&parts) {
+                prop_assert_eq!((k, s), (*kind, *seq));
+                // The body is padded to 4 bytes.
+                prop_assert_eq!(&payload[..body.len()], &body[..]);
+                prop_assert_eq!(payload.len(), align4(body.len()));
+            }
+        }
     }
 }
