@@ -50,6 +50,12 @@ fn show_matches_on_every_interface() {
     let mut checked = 0;
     for entry in std::fs::read_dir("/sys/class/net").unwrap().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
+        // Tunnels like tunl0 and gre0 have 4 byte addresses. macchanger reads 6 bytes
+        // there and prints whatever follows, macchanger-rs prints none.
+        let addr_len = std::fs::read_to_string(entry.path().join("addr_len")).unwrap_or_default();
+        if addr_len.trim() != "6" {
+            continue;
+        }
         let Some(theirs) = macchanger(&["-s", &name]) else {
             continue;
         };
