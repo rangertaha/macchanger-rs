@@ -4,6 +4,7 @@
  * sets IFLA_ADDRESS is answered with EBUSY without reaching the kernel. The second
  * one (sent while the link is down) creates the file $EBUSY_MARK and waits
  * $EBUSY_DELAY seconds before it is sent, so a test can signal the process then.
+ * With $EBUSY_SECOND set to an errno, that one is answered with it instead.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -18,6 +19,7 @@
 #include <linux/rtnetlink.h>
 
 static int busy_reply;
+static int busy_errno = EBUSY;
 static unsigned busy_seq;
 static int address_changes;
 
@@ -56,6 +58,13 @@ ssize_t send(int fd, const void *buf, size_t len, int flags)
             struct timespec ts = { delay ? atoi(delay) : 0, 0 };
             while (nanosleep(&ts, &ts) == -1 && errno == EINTR)
                 ;
+            const char *second = getenv("EBUSY_SECOND");
+            if (second) {
+                busy_reply = 1;
+                busy_errno = atoi(second);
+                busy_seq = ((const struct nlmsghdr *)buf)->nlmsg_seq;
+                return len;
+            }
         }
     }
     return real(fd, buf, len, flags);
@@ -71,7 +80,7 @@ ssize_t recv(int fd, void *buf, size_t len, int flags)
     h->nlmsg_len = sizeof msg;
     h->nlmsg_type = NLMSG_ERROR;
     h->nlmsg_seq = busy_seq;
-    ((struct nlmsgerr *)NLMSG_DATA(h))->error = -EBUSY;
+    ((struct nlmsgerr *)NLMSG_DATA(h))->error = -busy_errno;
     memcpy(buf, msg, len < sizeof msg ? len : sizeof msg);
     if (!(flags & MSG_PEEK))
         busy_reply = 0;

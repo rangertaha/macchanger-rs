@@ -325,3 +325,37 @@ fn signal_while_down_brings_the_link_back_up() {
         );
     }
 }
+
+#[test]
+#[ignore = "needs unshare, ip and cc"]
+fn signal_while_down_after_a_failed_change() {
+    let Some(lib) = ebusy_lib() else { return };
+    let mark = concat!(env!("CARGO_TARGET_TMPDIR"), "/ebusy-mark-failed");
+    let _ = std::fs::remove_file(mark);
+    // The change made while down fails with EADDRNOTAVAIL (99).
+    let Some(o) = ns(&format!(
+        "{SHOW}
+         ip link add d0 type dummy
+         ip link set d0 address 00:1b:21:01:02:03 up
+         env --default-signal LD_PRELOAD={lib} EBUSY_MARK={mark} EBUSY_DELAY=1 EBUSY_SECOND=99 \
+             \"$BIN\" -m 02:11:22:33:44:55 d0 2>{mark}.err &
+         pid=$!
+         while [ ! -e {mark} ]; do sleep 0.02; done
+         kill -TERM $pid
+         wait $pid; echo rc=$?
+         show d0"
+    )) else {
+        return;
+    };
+    let stderr = std::fs::read_to_string(format!("{mark}.err")).unwrap();
+    assert_eq!(value(&o.stdout, "rc"), "143");
+    assert_eq!(value(&o.stdout, "up"), "1", "link left down");
+    assert_eq!(value(&o.stdout, "addr"), "00:1b:21:01:02:03");
+    assert!(o.stdout.contains("d0 is back up"), "{}", o.stdout);
+    // The error comes first, then why it stopped.
+    assert_eq!(
+        stderr,
+        "error: d0 rejected the address\n\
+         error: interrupted by SIGTERM, stopped after the change of d0 finished\n"
+    );
+}
