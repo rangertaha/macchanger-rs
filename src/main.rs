@@ -3,92 +3,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, anyhow, bail};
-use clap::{ArgGroup, Parser};
+use clap::Parser;
 use serde::Serialize;
 
+use macchanger_rs::cli::Cli;
 use macchanger_rs::mac::MacAddr;
 use macchanger_rs::netlink::{Link, Netlink};
 use macchanger_rs::oui::{self, Kind, VendorTable};
-use macchanger_rs::{Change, new_address, sys};
-
-#[derive(Parser, Debug)]
-#[command(
-    name = "macchanger-rs",
-    version,
-    about = "Show and change network interface MAC addresses on Linux",
-    group(ArgGroup::new("action").args(["show", "ending", "another", "any", "random", "permanent", "mac", "list"]))
-)]
-struct Cli {
-    /// Interface name, e.g. eth0
-    #[arg(required_unless_present = "list")]
-    interface: Option<String>,
-
-    /// Show the current and permanent MAC (default)
-    #[arg(short, long)]
-    show: bool,
-
-    /// Keep the vendor bytes and randomize the rest
-    #[arg(short, long)]
-    ending: bool,
-
-    /// Random vendor of the same kind (wired/wireless)
-    #[arg(short, long)]
-    another: bool,
-
-    /// Random vendor of any kind
-    #[arg(short = 'A', long = "any")]
-    any: bool,
-
-    /// Fully random locally administered unicast MAC
-    #[arg(short, long)]
-    random: bool,
-
-    /// Reset to the permanent (burned-in) MAC
-    #[arg(short, long)]
-    permanent: bool,
-
-    /// Set a specific MAC
-    #[arg(short, long, value_name = "MAC")]
-    mac: Option<MacAddr>,
-
-    /// List known vendors, optionally filtered by name or OUI
-    #[arg(short, long, value_name = "KEYWORD", num_args = 0..=1, default_missing_value = "")]
-    list: Option<String>,
-
-    /// With -r, clear the locally administered bit (looks like a burned-in address)
-    #[arg(short, long, requires = "random")]
-    bia: bool,
-
-    /// Print what would change without changing anything
-    #[arg(short = 'n', long)]
-    dry_run: bool,
-
-    /// JSON output for show
-    #[arg(short, long)]
-    json: bool,
-
-    /// IEEE oui.csv to load on top of the built-in vendor subset
-    #[arg(long, value_name = "PATH", env = "MACCHANGER_OUI_FILE")]
-    oui_file: Option<PathBuf>,
-}
-
-impl Cli {
-    fn change(&self) -> Option<Change> {
-        if self.random {
-            Some(Change::Random { bia: self.bia })
-        } else if self.ending {
-            Some(Change::Ending)
-        } else if self.another {
-            Some(Change::Another)
-        } else if self.any {
-            Some(Change::AnyVendor)
-        } else if self.permanent {
-            Some(Change::Permanent)
-        } else {
-            self.mac.map(Change::Set)
-        }
-    }
-}
+use macchanger_rs::{new_address, sys};
 
 #[derive(Serialize)]
 struct AddrJson<'a> {
@@ -205,10 +127,15 @@ fn load_vendors(cli: &Cli) -> Result<VendorTable> {
     if let Some(path) = &cli.oui_file {
         return VendorTable::with_ieee_file(path);
     }
-    match oui::default_path() {
-        Some(path) if path.is_file() => VendorTable::with_ieee_file(&path),
-        _ => Ok(VendorTable::builtin()),
+    let candidates = oui::user_path()
+        .into_iter()
+        .chain([PathBuf::from(oui::SYSTEM_PATH)]);
+    for path in candidates {
+        if path.is_file() {
+            return VendorTable::with_ieee_file(&path);
+        }
     }
+    Ok(VendorTable::builtin())
 }
 
 fn permanent_address(link: &Link) -> Option<MacAddr> {

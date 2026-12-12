@@ -131,8 +131,11 @@ impl VendorTable {
     }
 }
 
-/// Default place for a downloaded IEEE oui.csv.
-pub fn default_path() -> Option<PathBuf> {
+/// System wide place for a downloaded IEEE oui.csv.
+pub const SYSTEM_PATH: &str = "/var/lib/macchanger-rs/oui.csv";
+
+/// Per-user place for a downloaded IEEE oui.csv.
+pub fn user_path() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_DATA_HOME")
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)

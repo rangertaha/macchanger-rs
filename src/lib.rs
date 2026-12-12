@@ -1,3 +1,4 @@
+pub mod cli;
 pub mod mac;
 pub mod netlink;
 pub mod oui;
