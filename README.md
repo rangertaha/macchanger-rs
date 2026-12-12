@@ -124,7 +124,7 @@ Results go to stdout and errors to stderr. Exit status is 0 on success, 1 on a r
 
 The address is set with an RTM_NEWLINK message. If the link is up and the driver returns EBUSY, the link is brought down, changed and brought back up, and it prints that it did so. Links are not taken down otherwise.
 
-So far setting an address has only been tested with `--dry-run`. Showing the current and permanent address was tested on loopback, ethernet, wireless and bridge interfaces.
+Setting an address was tested for real on dummy, veth and ifb interfaces in a throwaway user and network namespace (`make netns`), not on real hardware yet. None of those drivers refuses a live change, so taking the link down and back up on EBUSY is only covered by unit tests. Showing the current and permanent address was tested on loopback, ethernet, wireless and bridge interfaces.
 
 ## Vendors
 
@@ -172,11 +172,12 @@ More detail is in the [docs](docs/comparison.md).
 ```bash
 make test       # fmt, clippy, unit and e2e tests
 make e2e        # only the end to end tests
+make netns      # opt-in real changes on dummy, veth and ifb interfaces in a namespace
 make compare    # opt-in comparison with macchanger, if it's installed
 make coverage   # line coverage with cargo-llvm-cov
 ```
 
-The tests don't change any interface. They cover address parsing and generation, the netlink message encoding, the CSV parser, and the CLI with `--dry-run` and read-only show on `lo`.
+`make test` doesn't change any interface. It covers address parsing and generation, the netlink message encoding, the CSV parser, the link down/up handling with a fake link, and the CLI with `--dry-run` and read-only show on `lo`. `make netns` runs real changes, but only inside a new user and network namespace made with `unshare -rn`, so it can't see the host's interfaces and doesn't need root. It needs `unshare`, `ip` and unprivileged user namespaces, and skips itself without them.
 
 ## Releases
 

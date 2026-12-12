@@ -10,12 +10,13 @@ You need Rust 1.85 or newer.
 make build      # target/release/macchanger-rs
 make test       # cargo fmt --check, clippy -D warnings, unit and e2e tests
 make e2e        # only the end to end tests in tests/e2e
+make netns      # real changes, only inside a throwaway network namespace
 make compare    # compare with the original macchanger, if it's installed
 ```
 
 ## Never test on a real interface
 
-Don't test by changing the MAC of an interface you depend on. Use `--dry-run`, or a VM or a throwaway interface (for example a dummy or veth link in a network namespace). The tests in this repo never change an interface and must stay that way.
+Don't test by changing the MAC of an interface you depend on. Use `--dry-run`, or a VM or a throwaway interface (for example a dummy or veth link in a network namespace). The tests in this repo never change a host interface and must stay that way. Real changes only belong in `tests/netns.rs`, which runs inside a new namespace made with `unshare -rn`.
 
 ## Code style
 

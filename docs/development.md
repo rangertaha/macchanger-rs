@@ -4,6 +4,7 @@
 make build        # release build
 make test         # fmt, clippy, unit and e2e tests
 make e2e          # end to end tests only
+make netns        # opt-in real changes in a throwaway network namespace
 make compare      # opt-in comparison with macchanger
 make coverage     # line coverage with cargo-llvm-cov, writes target/coverage.json
 make assets       # man page and completions
@@ -12,7 +13,9 @@ make screenshots  # docs/images, only uses lo
 make docs         # this site, in target/book
 ```
 
-The tests never change an interface. Changes are tested with `--dry-run`, and the one real change attempt only runs when the tests have no `CAP_NET_ADMIN`, to check it's refused.
+`make test` never changes an interface. Changes are tested with `--dry-run`, and the one real change attempt only runs when the tests have no `CAP_NET_ADMIN`, to check it's refused.
+
+`make netns` makes real changes on dummy, veth and ifb interfaces, but only inside a new user and network namespace (`unshare -rn`). The host's interfaces aren't visible there and no root is needed. It needs `unshare`, `ip` and unprivileged user namespaces, and skips itself without them.
 
 Releases are built by GitHub Actions when a `vX.Y.Z` tag is pushed. The tag has to match the version in Cargo.toml, and the release notes come from that version's section in CHANGELOG.md. The same run measures line coverage and publishes `coverage.json` with this site for the coverage badge.
 
