@@ -116,7 +116,25 @@ fn run(cli: &Cli) -> Result<()> {
         return Ok(());
     }
 
-    apply(&mut nl, &link, new, &mut io::stdout())?;
+    // Ctrl-C or a SIGTERM while the link is down would leave it down. Hold them back
+    // until apply has brought it up again, then stop.
+    let deferred = sys::DeferSignals::new().context("can't block signals")?;
+    let result = apply(&mut nl, &link, new, &mut io::stdout());
+    if let Some(sig) = deferred.pending() {
+        if let Err(e) = &result {
+            eprintln!("error: {e:#}");
+        }
+        eprintln!(
+            "error: interrupted by {}, stopped after the change of {} finished",
+            sys::signal_name(sig),
+            link.name
+        );
+        // Unblocking delivers the signal, which ends the process with its usual status.
+        drop(deferred);
+        std::process::exit(128 + sig);
+    }
+    drop(deferred);
+    result?;
 
     let after = nl.get_link(name).map_err(|e| link_error(name, e))?;
     if after.address != Some(new) {

@@ -15,7 +15,7 @@ make docs         # this site, in target/book
 
 `make test` never changes an interface. Changes are tested with `--dry-run`, and the one real change attempt only runs when the tests have no `CAP_NET_ADMIN`, to check it's refused.
 
-`make netns` makes real changes on dummy, veth and ifb interfaces, but only inside a new user and network namespace (`unshare -rn`). The host's interfaces aren't visible there and no root is needed. It needs `unshare`, `ip` and unprivileged user namespaces, and skips itself without them.
+`make netns` makes real changes on dummy, veth and ifb interfaces, but only inside a new user and network namespace (`unshare -rn`). The host's interfaces aren't visible there and no root is needed. It needs `unshare`, `ip` and unprivileged user namespaces, and skips itself without them. The EBUSY tests also need a C compiler (`cc`).
 
 Releases are built by GitHub Actions when a `vX.Y.Z` tag is pushed. The tag has to match the version in Cargo.toml, and the release notes come from that version's section in CHANGELOG.md. The same run measures line coverage and publishes `coverage.json` with this site for the coverage badge.
 

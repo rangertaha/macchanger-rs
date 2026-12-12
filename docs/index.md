@@ -19,6 +19,6 @@ It talks to the kernel directly over rtnetlink and the ethtool ioctl, so it does
 
 Only change MAC addresses on machines and networks you own or are allowed to test.
 
-Setting an address was tested for real on dummy, veth and ifb interfaces in a throwaway user and network namespace (`make netns`), not on real hardware yet. None of those drivers refuses a live change, so taking the link down and back up on EBUSY is only covered by unit tests. Showing the current and permanent address was tested on loopback, ethernet, wireless and bridge interfaces.
+Setting an address was tested for real on dummy, veth and ifb interfaces in a throwaway user and network namespace (`make netns`), not on real hardware yet. None of those drivers refuses a live change, so for taking the link down and back up a small preload library (`tests/fixtures/ebusy.c`) answers the first change with EBUSY, and the rest runs for real. Showing the current and permanent address was tested on loopback, ethernet, wireless and bridge interfaces.
 
 Source: <https://github.com/rangertaha/macchanger-rs>. MIT license.

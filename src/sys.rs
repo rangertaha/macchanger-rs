@@ -84,6 +84,68 @@ pub fn interface_kind(ifname: &str, link_type: u16) -> Kind {
     }
 }
 
+/// Signals that end the process by default, held back while a link may be down.
+const DEFERRED: [libc::c_int; 4] = [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM];
+
+/// Blocks SIGHUP, SIGINT, SIGQUIT, SIGTERM and SIGTSTP until dropped, so a link that
+/// was taken down is always brought back up before the process ends or stops.
+/// Dropping it unblocks them, and a signal that came in meanwhile then takes effect.
+pub struct DeferSignals {
+    old: libc::sigset_t,
+}
+
+impl DeferSignals {
+    pub fn new() -> io::Result<Self> {
+        unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            for sig in DEFERRED.into_iter().chain([libc::SIGTSTP]) {
+                libc::sigaddset(&mut set, sig);
+            }
+            let mut old: libc::sigset_t = std::mem::zeroed();
+            let rc = libc::pthread_sigmask(libc::SIG_BLOCK, &set, &mut old);
+            if rc != 0 {
+                return Err(io::Error::from_raw_os_error(rc));
+            }
+            Ok(DeferSignals { old })
+        }
+    }
+
+    /// The first held back signal that will end the process once unblocked: one that
+    /// arrived, wasn't blocked before and isn't ignored.
+    pub fn pending(&self) -> Option<libc::c_int> {
+        unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            if libc::sigpending(&mut set) != 0 {
+                return None;
+            }
+            DEFERRED.into_iter().find(|&sig| {
+                let mut act: libc::sigaction = std::mem::zeroed();
+                libc::sigismember(&set, sig) == 1
+                    && libc::sigismember(&self.old, sig) == 0
+                    && libc::sigaction(sig, std::ptr::null(), &mut act) == 0
+                    && act.sa_sigaction == libc::SIG_DFL
+            })
+        }
+    }
+}
+
+impl Drop for DeferSignals {
+    fn drop(&mut self) {
+        unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &self.old, std::ptr::null_mut()) };
+    }
+}
+
+pub fn signal_name(sig: libc::c_int) -> String {
+    match sig {
+        libc::SIGHUP => "SIGHUP".into(),
+        libc::SIGINT => "SIGINT".into(),
+        libc::SIGQUIT => "SIGQUIT".into(),
+        libc::SIGTERM => "SIGTERM".into(),
+        n => format!("signal {n}"),
+    }
+}
+
 pub fn random_bytes() -> io::Result<[u8; 6]> {
     let mut buf = [0u8; 6];
     let mut filled = 0;
@@ -146,6 +208,86 @@ mod tests {
     fn non_ethernet_without_sysfs_is_other() {
         assert_eq!(interface_kind("nosuchif0", 772), Kind::Any);
         assert_eq!(interface_kind("nosuchif0", ARPHRD_ETHER), Kind::Wired);
+    }
+
+    /// Sends `sig` to this thread only, so other tests running in parallel don't see it.
+    fn signal_this_thread(sig: libc::c_int) {
+        assert_eq!(unsafe { libc::pthread_kill(libc::pthread_self(), sig) }, 0);
+    }
+
+    /// Takes a pending, blocked `sig` off this thread so it is never delivered.
+    fn consume(sig: libc::c_int) {
+        unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, sig);
+            let mut got = 0;
+            assert_eq!(libc::sigwait(&set, &mut got), 0);
+            assert_eq!(got, sig);
+        }
+    }
+
+    fn blocked(sig: libc::c_int) -> bool {
+        unsafe {
+            let mut cur: libc::sigset_t = std::mem::zeroed();
+            libc::pthread_sigmask(libc::SIG_SETMASK, std::ptr::null(), &mut cur);
+            libc::sigismember(&cur, sig) == 1
+        }
+    }
+
+    #[test]
+    fn deferred_signals_are_held_and_reported() {
+        assert!(!blocked(libc::SIGTERM));
+        let deferred = DeferSignals::new().unwrap();
+        for sig in [
+            libc::SIGHUP,
+            libc::SIGINT,
+            libc::SIGQUIT,
+            libc::SIGTERM,
+            libc::SIGTSTP,
+        ] {
+            assert!(blocked(sig), "{sig}");
+        }
+        assert_eq!(deferred.pending(), None);
+        signal_this_thread(libc::SIGTERM);
+        signal_this_thread(libc::SIGINT);
+        // The one delivered first once unblocked: the lowest number.
+        assert_eq!(deferred.pending(), Some(libc::SIGINT));
+        consume(libc::SIGINT);
+        assert_eq!(deferred.pending(), Some(libc::SIGTERM));
+        consume(libc::SIGTERM);
+        assert_eq!(deferred.pending(), None);
+        drop(deferred);
+        assert!(!blocked(libc::SIGTERM) && !blocked(libc::SIGTSTP));
+    }
+
+    #[test]
+    fn signals_blocked_before_stay_blocked_and_unreported() {
+        unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, libc::SIGQUIT);
+            libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        }
+        let deferred = DeferSignals::new().unwrap();
+        signal_this_thread(libc::SIGQUIT);
+        // It wouldn't end the process when unblocked, since it stays blocked.
+        assert_eq!(deferred.pending(), None);
+        drop(deferred);
+        assert!(blocked(libc::SIGQUIT));
+        consume(libc::SIGQUIT);
+    }
+
+    #[test]
+    fn signal_names() {
+        assert_eq!(signal_name(libc::SIGINT), "SIGINT");
+        assert_eq!(signal_name(libc::SIGTERM), "SIGTERM");
+        assert_eq!(signal_name(libc::SIGHUP), "SIGHUP");
+        assert_eq!(signal_name(libc::SIGQUIT), "SIGQUIT");
+        assert_eq!(
+            signal_name(libc::SIGUSR1),
+            format!("signal {}", libc::SIGUSR1)
+        );
     }
 
     #[test]

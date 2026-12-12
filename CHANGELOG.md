@@ -14,6 +14,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Show the current and permanent MAC, as text or JSON
 - Random, vendor keeping, random vendor, specific and permanent addresses
 - Sets the address over rtnetlink and only takes the link down if the driver needs it
+- Ctrl-C or SIGTERM while the link is down waits until it is back up
 - Refuses multicast and all-zero addresses
 - Clear error without root or CAP_NET_ADMIN
 - `--dry-run` for every change

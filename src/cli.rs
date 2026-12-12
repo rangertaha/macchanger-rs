@@ -13,6 +13,8 @@ Exit status:
   0  success
   1  runtime error (no such interface, no permission, bad OUI file, ...)
   2  usage error (bad option or MAC address)
+  128+N  ended by signal N, e.g. 130 for Ctrl-C. A link that
+         was taken down is brought back up first.
 
 Environment:
   MACCHANGER_OUI_FILE  IEEE oui.csv to load (same as --oui-file)

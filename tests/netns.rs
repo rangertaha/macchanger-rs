@@ -1,8 +1,8 @@
 //! Real changes on dummy, veth and ifb interfaces inside a throwaway user and network
 //! namespace (`unshare -rn`), so no interface of the host is touched and no root is
 //! needed. Opt-in: `cargo test --test netns -- --ignored` or `make netns`.
-//! Needs unshare and ip (iproute2), and unprivileged user namespaces. Tests skip
-//! themselves when the namespace can't be created.
+//! Needs unshare and ip (iproute2), unprivileged user namespaces, and cc for the
+//! EBUSY tests. Tests skip themselves when the namespace can't be created.
 
 use std::process::Command;
 
@@ -244,4 +244,84 @@ fn long_altname() {
     );
     assert_eq!(value(&o.stdout, "set_rc"), "0", "{}", o.stderr);
     assert_eq!(value(&o.stdout, "addr"), "02:00:00:00:00:44");
+}
+
+/// Builds tests/fixtures/ebusy.c, which makes the first address change answer EBUSY.
+/// Returns None (and the test is skipped) without a C compiler. Built once, since
+/// tests run in parallel and must not load a half written library.
+fn ebusy_lib() -> Option<String> {
+    static LIB: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    LIB.get_or_init(|| {
+        let src = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ebusy.c");
+        let lib = concat!(env!("CARGO_TARGET_TMPDIR"), "/ebusy.so");
+        let built = Command::new("cc")
+            .args(["-shared", "-fPIC", "-o", lib, src, "-ldl"])
+            .status();
+        if !built.is_ok_and(|s| s.success()) {
+            eprintln!("skipped: can't build {src} with cc");
+            return None;
+        }
+        Some(lib.to_string())
+    })
+    .clone()
+}
+
+#[test]
+#[ignore = "needs unshare, ip and cc"]
+fn busy_link_goes_down_and_back_up() {
+    let Some(lib) = ebusy_lib() else { return };
+    let Some(o) = ns(&format!(
+        "{SHOW}set -e
+         ip link add d0 type dummy
+         ip link set d0 address 00:1b:21:01:02:03 up
+         LD_PRELOAD={lib} \"$BIN\" -m 02:11:22:33:44:55 d0
+         show d0"
+    )) else {
+        return;
+    };
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout
+            .contains("d0 refused a live change, bringing it down\nd0 is back up\n"),
+        "{}",
+        o.stdout
+    );
+    assert_eq!(value(&o.stdout, "addr"), "02:11:22:33:44:55");
+    assert_eq!(value(&o.stdout, "up"), "1");
+}
+
+#[test]
+#[ignore = "needs unshare, ip and cc"]
+fn signal_while_down_brings_the_link_back_up() {
+    let Some(lib) = ebusy_lib() else { return };
+    let mark = concat!(env!("CARGO_TARGET_TMPDIR"), "/ebusy-mark");
+    for (sig, num) in [("INT", 2), ("TERM", 15), ("HUP", 1)] {
+        let _ = std::fs::remove_file(mark);
+        // env --default-signal undoes the SIGINT ignore sh gives background jobs.
+        let Some(o) = ns(&format!(
+            "{SHOW}
+             ip link add d0 type dummy
+             ip link set d0 address 00:1b:21:01:02:03 up
+             env --default-signal LD_PRELOAD={lib} EBUSY_MARK={mark} EBUSY_DELAY=1 \
+                 \"$BIN\" -m 02:11:22:33:44:55 d0 2>{mark}.err &
+             pid=$!
+             while [ ! -e {mark} ]; do sleep 0.02; done
+             kill -{sig} $pid
+             wait $pid; echo rc=$?
+             show d0"
+        )) else {
+            return;
+        };
+        let stderr = std::fs::read_to_string(format!("{mark}.err")).unwrap();
+        assert_eq!(value(&o.stdout, "up"), "1", "SIG{sig}: link left down");
+        assert_eq!(value(&o.stdout, "rc"), (128 + num).to_string(), "SIG{sig}");
+        assert_eq!(value(&o.stdout, "addr"), "02:11:22:33:44:55", "SIG{sig}");
+        assert!(o.stdout.contains("d0 is back up"), "SIG{sig}: {}", o.stdout);
+        assert!(!o.stdout.contains("New MAC:"), "SIG{sig}: {}", o.stdout);
+        assert_eq!(
+            stderr,
+            format!("error: interrupted by SIG{sig}, stopped after the change of d0 finished\n"),
+            "SIG{sig}"
+        );
+    }
 }
