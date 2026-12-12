@@ -121,6 +121,34 @@ mod tests {
     }
 
     #[test]
+    fn perm_addr_of_missing_interfaces() {
+        let err = ethtool_perm_addr("nosuchif0").unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(libc::ENODEV));
+        // Too long for an ifreq, refused before the ioctl.
+        let err = ethtool_perm_addr("0123456789abcdef").unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(libc::ENODEV));
+    }
+
+    #[test]
+    fn loopback_has_no_perm_addr() {
+        // lo answers with an all-zero address, which counts as none.
+        assert_eq!(ethtool_perm_addr("lo").unwrap(), None);
+    }
+
+    #[test]
+    fn cap_eff_without_net_admin() {
+        let status = "CapEff:\t00000000a80425fb\n";
+        assert_eq!(cap_eff(status).map(|c| c & (1 << CAP_NET_ADMIN)), Some(0));
+        assert_eq!(cap_eff("CapEff:\tnot-hex\n"), None);
+    }
+
+    #[test]
+    fn non_ethernet_without_sysfs_is_other() {
+        assert_eq!(interface_kind("nosuchif0", 772), Kind::Any);
+        assert_eq!(interface_kind("nosuchif0", ARPHRD_ETHER), Kind::Wired);
+    }
+
+    #[test]
     fn ifreq_is_large_enough() {
         assert!(std::mem::size_of::<IfReq>() >= 40);
     }
