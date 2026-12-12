@@ -2,5 +2,6 @@
 
 # Local notes and plans
 plans/
+.*/plans/
 PLAN.md
 *.plan.md
