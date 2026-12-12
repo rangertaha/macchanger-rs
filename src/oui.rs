@@ -187,13 +187,16 @@ pub fn parse_ieee(text: &str) -> Result<Vec<Vendor>> {
 }
 
 /// Minimal RFC 4180 style reader: quoted fields, doubled quotes, CRLF or LF.
+/// A quote only starts a quoted field at the start of the field, elsewhere it's literal.
 fn parse_csv(text: &str) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     let mut row = Vec::new();
     let mut field = String::new();
     let mut quoted = false;
+    let mut at_start = true;
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
+        let start = std::mem::replace(&mut at_start, false);
         if quoted {
             match c {
                 '"' if chars.peek() == Some(&'"') => {
@@ -206,12 +209,16 @@ fn parse_csv(text: &str) -> Vec<Vec<String>> {
             continue;
         }
         match c {
-            '"' => quoted = true,
-            ',' => row.push(std::mem::take(&mut field)),
-            '\r' => {}
+            '"' if start => quoted = true,
+            ',' => {
+                row.push(std::mem::take(&mut field));
+                at_start = true;
+            }
+            '\r' => at_start = start,
             '\n' => {
                 row.push(std::mem::take(&mut field));
                 rows.push(std::mem::take(&mut row));
+                at_start = true;
             }
             _ => field.push(c),
         }
@@ -240,6 +247,21 @@ MA-M,70B3D5123,Not An OUI,Somewhere\r\n";
         assert_eq!(rows[2][2], "Nokia Shanghai Bell Co., Ltd.");
         assert_eq!(rows[3][2], "Quote \"Test\" Inc");
         assert_eq!(rows[3][3], "Line one\nline two");
+    }
+
+    #[test]
+    fn csv_quote_inside_a_field_is_literal() {
+        // A stray quote in an unquoted field must not swallow the rows after it.
+        let text = "Registry,Assignment,Organization Name,Organization Address\n\
+MA-L,111111,Acme 19\" Displays,Somewhere\n\
+MA-L,222222,Next Vendor,\"Elsewhere, US\"\n\
+MA-L,333333,\"Quoted\"Tail Ltd,Here\n";
+        let rows = parse_csv(text);
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[1][2], "Acme 19\" Displays");
+        assert_eq!(rows[2], ["MA-L", "222222", "Next Vendor", "Elsewhere, US"]);
+        assert_eq!(rows[3][2], "QuotedTail Ltd");
+        assert_eq!(parse_ieee(text).unwrap().len(), 3);
     }
 
     #[test]
