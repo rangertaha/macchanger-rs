@@ -394,6 +394,64 @@ MA-L,ACDE48,One,US\nMA-L,AC0001,Two,US\nMA-L,AC0002,Three,US\n";
     }
 
     #[test]
+    fn ending_needs_a_current_address() {
+        let t = VendorTable::builtin();
+        let err = new_address(Change::Ending, None, None, Kind::Any, &t, &mut counter());
+        assert_eq!(
+            err.unwrap_err().to_string(),
+            "interface has no current address to keep the vendor from"
+        );
+    }
+
+    #[test]
+    fn set_errors_name_the_cause() {
+        let msg = |code| set_error("eth9", io::Error::from_raw_os_error(code)).to_string();
+        let denied = "permission denied on eth9: needs root or CAP_NET_ADMIN";
+        assert_eq!(msg(libc::EPERM), denied);
+        assert_eq!(msg(libc::EACCES), denied);
+        assert_eq!(
+            msg(libc::EOPNOTSUPP),
+            "the driver for eth9 doesn't support changing the MAC"
+        );
+        assert_eq!(msg(libc::EADDRNOTAVAIL), "eth9 rejected the address");
+        assert!(msg(libc::EINVAL).starts_with("can't change the MAC of eth9: "));
+    }
+
+    #[test]
+    fn apply_stops_when_the_link_cant_be_taken_down() {
+        let (r, calls, out) = run_apply(true, vec![Some(libc::EBUSY), Some(libc::EPERM)]);
+        let err = format!("{:#}", r.unwrap_err());
+        assert!(
+            err.starts_with("can't bring the link down: permission denied"),
+            "{err}"
+        );
+        // Still up, so there is nothing to bring back up and no second attempt.
+        assert_eq!(calls, [format!("address 4 {NEW}"), "down 4".into()]);
+        assert_eq!(out, "eth9 refused a live change, bringing it down\n");
+    }
+
+    #[test]
+    fn apply_reports_both_errors_when_change_and_up_fail() {
+        let (r, calls, out) = run_apply(
+            true,
+            vec![
+                Some(libc::EBUSY),
+                None,
+                Some(libc::EADDRNOTAVAIL),
+                Some(libc::EIO),
+            ],
+        );
+        let err = format!("{:#}", r.unwrap_err());
+        assert!(
+            err.starts_with("eth9 was left down, it can't be brought back up: "),
+            "{err}"
+        );
+        assert!(err.ends_with(": eth9 rejected the address"), "{err}");
+        assert_eq!(calls.last().unwrap(), "up 4");
+        assert!(!out.contains("is back up"), "{out}");
+    }
+
+    #[test]
     fn apply_does_not_take_down_links_for_other_errors() {
         let (r, calls, _) = run_apply(true, vec![Some(libc::EOPNOTSUPP)]);
         assert!(r.is_err());
