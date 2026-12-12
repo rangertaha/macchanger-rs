@@ -37,6 +37,8 @@ license-file = ["LICENSE", "0"]
 section = "net"
 priority = "optional"
 depends = "$auto"
+# update-oui.sh downloads with curl.
+recommends = "curl"
 extended-description = """\
 Shows and changes network interface MAC addresses on Linux. Supports random, \
 vendor preserving, random vendor, specific and permanent addresses. Uses \
@@ -57,6 +59,7 @@ assets = [
 [package.metadata.generate-rpm]
 license = "MIT"
 summary = "Show and change network interface MAC addresses on Linux"
+recommends = { curl = "*" }
 assets = [
     { source = "target/release/macchanger-rs", dest = "/usr/bin/macchanger-rs", mode = "755" },
     { source = "data/vendors.csv", dest = "/usr/share/macchanger-rs/vendors.csv", mode = "644" },
