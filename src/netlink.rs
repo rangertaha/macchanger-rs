@@ -307,6 +307,78 @@ mod tests {
     }
 
     #[test]
+    fn split_stops_at_bad_lengths() {
+        let good = build_message(RTM_NEWLINK, 0, 1, &ifinfomsg(1, 0, 0), &[]);
+        // A length shorter than the header can't be skipped over safely.
+        let mut buf = good.clone();
+        buf.extend_from_slice(&build_message(RTM_NEWLINK, 0, 2, &[], &[]));
+        let short = good.len();
+        buf[short..short + 4].copy_from_slice(&8u32.to_ne_bytes());
+        let msgs = split_messages(&buf);
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].1, 1);
+        // Two good messages in one datagram are both returned, in order.
+        let mut two = good.clone();
+        two.extend_from_slice(&build_message(NLMSG_ERROR, 0, 3, &[0u8; 4], &[]));
+        let msgs = split_messages(&two);
+        assert_eq!(
+            msgs.iter().map(|m| (m.0, m.1)).collect::<Vec<_>>(),
+            [(RTM_NEWLINK, 1), (NLMSG_ERROR, 3)]
+        );
+    }
+
+    #[test]
+    fn attrs_stop_at_bad_lengths() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&8u16.to_ne_bytes());
+        buf.extend_from_slice(&IFLA_IFNAME.to_ne_bytes());
+        buf.extend_from_slice(b"ab\0\0");
+        // Claims 64 bytes but only 8 follow.
+        buf.extend_from_slice(&64u16.to_ne_bytes());
+        buf.extend_from_slice(&IFLA_ADDRESS.to_ne_bytes());
+        buf.extend_from_slice(&[0u8; 4]);
+        let attrs = parse_attrs(&buf);
+        assert_eq!(attrs, [(IFLA_IFNAME, &b"ab\0\0"[..])]);
+        // A length below the attribute header ends parsing too.
+        assert!(parse_attrs(&[2, 0, 1, 0, 9, 9, 9, 9]).is_empty());
+    }
+
+    #[test]
+    fn nested_flag_is_masked_from_attr_type() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&8u16.to_ne_bytes());
+        buf.extend_from_slice(&(IFLA_IFNAME | 0x8000).to_ne_bytes());
+        buf.extend_from_slice(b"x\0\0\0");
+        assert_eq!(parse_attrs(&buf)[0].0, IFLA_IFNAME);
+    }
+
+    #[test]
+    fn parses_link_without_addresses() {
+        // Tunnels and wireguard have no 6 byte address, loopback reports zeros.
+        let msg = build_message(
+            RTM_NEWLINK,
+            0,
+            1,
+            &ifinfomsg(7, 0, 0),
+            &[(IFLA_IFNAME, b"wg0\0"), (IFLA_ADDRESS, &[10, 0, 0, 1])],
+        );
+        let link = parse_link(split_messages(&msg)[0].2).unwrap();
+        assert_eq!(link.name, "wg0");
+        assert!(!link.is_up());
+        assert_eq!(link.address, None);
+        assert_eq!(link.perm_address, None);
+        assert!(parse_link(&[0u8; IFINFOMSG_LEN - 1]).is_none());
+    }
+
+    #[test]
+    fn long_names_are_looked_up_as_altnames() {
+        let mut nl = Netlink::open().unwrap();
+        // Short enough for an altname, so the kernel answers instead of the name check.
+        let err = nl.get_link(&"x".repeat(40)).unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(libc::ENODEV));
+    }
+
+    #[test]
     fn rejects_bad_names_without_syscall() {
         let mut nl = Netlink::open().unwrap();
         let too_long = "x".repeat(ALTIFNAMSIZ);
@@ -380,6 +452,56 @@ mod transact_tests {
         let link = parse_link(&payload).unwrap();
         assert_eq!(link.name, "d0");
         assert_eq!(link.address.unwrap().to_string(), "02:00:00:00:00:09");
+    }
+
+    #[test]
+    fn plain_ack_is_an_empty_payload() {
+        let (mut nl, peer) = fake();
+        let mut ack = Vec::new();
+        ack.extend_from_slice(&0i32.to_ne_bytes());
+        ack.extend_from_slice(&[0u8; NLMSG_HDRLEN]);
+        reply(&peer, &build_message(NLMSG_ERROR, 0, 1, &ack, &[]));
+        assert_eq!(nl.transact(&[0u8; NLMSG_HDRLEN]).unwrap(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn short_error_message_is_an_io_error() {
+        let (mut nl, peer) = fake();
+        reply(&peer, &build_message(NLMSG_ERROR, 0, 1, &[], &[]));
+        let e = nl.transact(&[0u8; NLMSG_HDRLEN]).unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(libc::EIO));
+    }
+
+    #[test]
+    fn matching_reply_later_in_a_datagram_is_found() {
+        let (mut nl, peer) = fake();
+        let mut both = build_message(RTM_NEWLINK, 0, 9, &ifinfomsg(1, 0, 0), &[]);
+        both.extend_from_slice(&build_message(
+            RTM_NEWLINK,
+            0,
+            1,
+            &ifinfomsg(2, 0, 0),
+            &[(IFLA_IFNAME, b"d1\0")],
+        ));
+        reply(&peer, &both);
+        let link = parse_link(&nl.transact(&[0u8; NLMSG_HDRLEN]).unwrap()).unwrap();
+        assert_eq!((link.index, link.name.as_str()), (2, "d1"));
+    }
+
+    #[test]
+    fn receive_errors_are_returned() {
+        let (mut nl, _peer) = fake();
+        // Nothing is ever sent back, so the receive timeout ends the wait.
+        let e = nl.transact(&[0u8; NLMSG_HDRLEN]).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::WouldBlock);
+    }
+
+    #[test]
+    fn send_errors_are_returned() {
+        let (mut nl, peer) = fake();
+        drop(peer);
+        let e = nl.transact(&[0u8; NLMSG_HDRLEN]).unwrap_err();
+        assert!(e.raw_os_error().is_some(), "{e}");
     }
 
     #[test]
