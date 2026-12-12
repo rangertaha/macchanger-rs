@@ -1,0 +1,305 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use serde::Serialize;
+
+use crate::mac::{self, MacAddr};
+
+/// Small subset of the IEEE MA-L registry, tagged with a rough interface kind.
+const BUILTIN: &str = include_str!("../data/vendors.csv");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Wired,
+    Wireless,
+    Any,
+}
+
+impl Kind {
+    fn parse(s: &str) -> Option<Self> {
+        match s.trim() {
+            "wired" => Some(Kind::Wired),
+            "wireless" => Some(Kind::Wireless),
+            "any" => Some(Kind::Any),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Kind::Wired => "wired",
+            Kind::Wireless => "wireless",
+            Kind::Any => "any",
+        }
+    }
+
+    /// Whether a vendor of this kind fits an interface of kind `iface`.
+    pub fn matches(&self, iface: Kind) -> bool {
+        *self == Kind::Any || iface == Kind::Any || *self == iface
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Vendor {
+    pub oui: [u8; 3],
+    pub kind: Kind,
+    pub name: String,
+}
+
+impl Vendor {
+    pub fn oui_string(&self) -> String {
+        format!(
+            "{:02x}:{:02x}:{:02x}",
+            self.oui[0], self.oui[1], self.oui[2]
+        )
+    }
+}
+
+pub struct VendorTable {
+    vendors: BTreeMap<[u8; 3], Vendor>,
+    pub source: String,
+}
+
+impl VendorTable {
+    pub fn builtin() -> Self {
+        let vendors = parse_builtin(BUILTIN).expect("built-in vendor table is valid");
+        VendorTable {
+            vendors: vendors.into_iter().map(|v| (v.oui, v)).collect(),
+            source: "built-in subset".to_string(),
+        }
+    }
+
+    /// Built-in table plus an IEEE oui.csv. Kinds from the built-in table are kept.
+    pub fn with_ieee_file(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("can't read OUI file {}", path.display()))?;
+        Self::with_ieee_text(&text, &path.display().to_string())
+            .with_context(|| format!("can't parse OUI file {}", path.display()))
+    }
+
+    pub fn with_ieee_text(text: &str, source: &str) -> Result<Self> {
+        let extra = parse_ieee(text)?;
+        let mut table = Self::builtin();
+        for v in extra {
+            table
+                .vendors
+                .entry(v.oui)
+                .and_modify(|old| old.name = v.name.clone())
+                .or_insert(v);
+        }
+        table.source = source.to_string();
+        Ok(table)
+    }
+
+    pub fn len(&self) -> usize {
+        self.vendors.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.vendors.is_empty()
+    }
+
+    pub fn lookup(&self, mac: &MacAddr) -> Option<&Vendor> {
+        if mac.is_local() || mac.is_multicast() {
+            return None;
+        }
+        self.vendors.get(&mac.oui())
+    }
+
+    /// Matches a case-insensitive name substring or an OUI prefix.
+    pub fn search(&self, term: &str) -> Vec<&Vendor> {
+        let needle = term.trim().to_lowercase();
+        let oui = mac::parse_oui(term);
+        self.vendors
+            .values()
+            .filter(|v| {
+                needle.is_empty()
+                    || Some(v.oui) == oui
+                    || v.name.to_lowercase().contains(&needle)
+                    || v.oui_string().starts_with(&needle)
+            })
+            .collect()
+    }
+
+    pub fn of_kind(&self, kind: Kind) -> Vec<&Vendor> {
+        self.vendors
+            .values()
+            .filter(|v| v.kind.matches(kind))
+            .collect()
+    }
+}
+
+/// Default place for a downloaded IEEE oui.csv.
+pub fn default_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+    Some(base.join("macchanger-rs/oui.csv"))
+}
+
+fn parse_builtin(text: &str) -> Result<Vec<Vendor>> {
+    let rows = parse_csv(text);
+    let mut out = Vec::new();
+    for (i, row) in rows.iter().enumerate().skip(1) {
+        let [assignment, kind, name] = row.as_slice() else {
+            bail!("line {}: expected 3 fields", i + 1);
+        };
+        let oui = mac::parse_oui(assignment).with_context(|| format!("line {}", i + 1))?;
+        let kind = Kind::parse(kind).with_context(|| format!("line {}: bad kind", i + 1))?;
+        out.push(Vendor {
+            oui,
+            kind,
+            name: name.trim().to_string(),
+        });
+    }
+    Ok(out)
+}
+
+/// Parses the IEEE registry CSV (Registry,Assignment,Organization Name,Organization Address).
+/// Only MA-L rows are used, since those are the 24 bit OUIs.
+pub fn parse_ieee(text: &str) -> Result<Vec<Vendor>> {
+    let rows = parse_csv(text);
+    let header = rows.first().context("empty file")?;
+    if header.len() < 3 || header[0].trim() != "Registry" || header[1].trim() != "Assignment" {
+        bail!("not an IEEE registry CSV (unexpected header)");
+    }
+    let mut out = Vec::new();
+    for row in rows.iter().skip(1) {
+        if row.len() < 3 || row[0].trim() != "MA-L" {
+            continue;
+        }
+        let Some(oui) = mac::parse_oui(&row[1]) else {
+            continue;
+        };
+        out.push(Vendor {
+            oui,
+            kind: Kind::Any,
+            name: row[2].split_whitespace().collect::<Vec<_>>().join(" "),
+        });
+    }
+    Ok(out)
+}
+
+/// Minimal RFC 4180 style reader: quoted fields, doubled quotes, CRLF or LF.
+fn parse_csv(text: &str) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut field = String::new();
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            match c {
+                '"' if chars.peek() == Some(&'"') => {
+                    field.push('"');
+                    chars.next();
+                }
+                '"' => quoted = false,
+                _ => field.push(c),
+            }
+            continue;
+        }
+        match c {
+            '"' => quoted = true,
+            ',' => row.push(std::mem::take(&mut field)),
+            '\r' => {}
+            '\n' => {
+                row.push(std::mem::take(&mut field));
+                rows.push(std::mem::take(&mut row));
+            }
+            _ => field.push(c),
+        }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = "Registry,Assignment,Organization Name,Organization Address\r\n\
+MA-L,001B21,Intel Corporate,Lot 8 Jalan Hi-Tech 2/3  Kulim Kedah  MY 09000 \r\n\
+MA-L,286FB9,\"Nokia Shanghai Bell Co., Ltd.\",\"No.388 Ning Qiao Road,Jin Qiao Pudong Shanghai\"\r\n\
+MA-L,AABBCC,\"Quote \"\"Test\"\" Inc\",\"Line one\nline two\"\r\n\
+MA-M,70B3D5123,Not An OUI,Somewhere\r\n";
+
+    #[test]
+    fn csv_handles_quotes_and_newlines() {
+        let rows = parse_csv(SAMPLE);
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[2][2], "Nokia Shanghai Bell Co., Ltd.");
+        assert_eq!(rows[3][2], "Quote \"Test\" Inc");
+        assert_eq!(rows[3][3], "Line one\nline two");
+    }
+
+    #[test]
+    fn ieee_parser_keeps_only_ma_l() {
+        let v = parse_ieee(SAMPLE).unwrap();
+        assert_eq!(v.len(), 3);
+        assert_eq!(v[0].oui, [0x00, 0x1b, 0x21]);
+        assert_eq!(v[0].name, "Intel Corporate");
+        assert!(v.iter().all(|v| v.kind == Kind::Any));
+    }
+
+    #[test]
+    fn ieee_parser_rejects_other_files() {
+        assert!(parse_ieee("a,b,c\n1,2,3\n").is_err());
+        assert!(parse_ieee("").is_err());
+    }
+
+    #[test]
+    fn builtin_table_is_valid() {
+        let t = VendorTable::builtin();
+        assert!(t.len() > 50);
+        for v in t.vendors.values() {
+            let m = MacAddr([v.oui[0], v.oui[1], v.oui[2], 0, 0, 1]);
+            assert!(!m.is_multicast() && !m.is_local(), "{}", v.oui_string());
+        }
+        assert!(!t.of_kind(Kind::Wired).is_empty());
+        assert!(!t.of_kind(Kind::Wireless).is_empty());
+    }
+
+    #[test]
+    fn lookup_and_search() {
+        let t = VendorTable::builtin();
+        let vmware: MacAddr = "00:50:56:01:02:03".parse().unwrap();
+        assert!(t.lookup(&vmware).unwrap().name.starts_with("VMware"));
+        let local: MacAddr = "02:50:56:01:02:03".parse().unwrap();
+        assert!(t.lookup(&local).is_none());
+        assert!(!t.search("vmware").is_empty());
+        assert_eq!(t.search("00:50:56").len(), 1);
+        assert_eq!(t.search("").len(), t.len());
+        assert!(t.search("no such vendor here").is_empty());
+    }
+
+    #[test]
+    fn kind_filter() {
+        let t = VendorTable::builtin();
+        assert!(
+            t.of_kind(Kind::Wired)
+                .iter()
+                .all(|v| v.kind != Kind::Wireless)
+        );
+        assert!(
+            t.of_kind(Kind::Wireless)
+                .iter()
+                .all(|v| v.kind != Kind::Wired)
+        );
+        assert_eq!(t.of_kind(Kind::Any).len(), t.len());
+    }
+
+    #[test]
+    fn ieee_data_merges_with_builtin() {
+        let t = VendorTable::with_ieee_text(SAMPLE, "sample").unwrap();
+        assert_eq!(t.len(), VendorTable::builtin().len() + 3);
+        let m: MacAddr = "28:6f:b9:00:00:01".parse().unwrap();
+        assert_eq!(t.lookup(&m).unwrap().name, "Nokia Shanghai Bell Co., Ltd.");
+    }
+}

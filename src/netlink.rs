@@ -1,0 +1,299 @@
+//! Minimal rtnetlink client (RTM_GETLINK / RTM_NEWLINK) over a raw NETLINK_ROUTE socket.
+
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+use crate::mac::MacAddr;
+
+const NLMSG_HDRLEN: usize = 16;
+const IFINFOMSG_LEN: usize = 16;
+const NLMSG_ERROR: u16 = 2;
+const RTM_NEWLINK: u16 = 16;
+const RTM_GETLINK: u16 = 18;
+const NLM_F_REQUEST: u16 = 0x1;
+const NLM_F_ACK: u16 = 0x4;
+const IFLA_ADDRESS: u16 = 1;
+const IFLA_IFNAME: u16 = 3;
+const IFLA_PERM_ADDRESS: u16 = 54;
+const IFF_UP: u32 = 0x1;
+
+#[derive(Debug, Clone)]
+pub struct Link {
+    pub index: i32,
+    pub name: String,
+    pub link_type: u16,
+    pub flags: u32,
+    pub address: Option<MacAddr>,
+    pub perm_address: Option<MacAddr>,
+}
+
+impl Link {
+    pub fn is_up(&self) -> bool {
+        self.flags & IFF_UP != 0
+    }
+}
+
+pub struct Netlink {
+    fd: OwnedFd,
+    seq: u32,
+}
+
+impl Netlink {
+    pub fn open() -> io::Result<Self> {
+        let fd = unsafe {
+            libc::socket(
+                libc::AF_NETLINK,
+                libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+                libc::NETLINK_ROUTE,
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Netlink {
+            fd: unsafe { OwnedFd::from_raw_fd(fd) },
+            seq: 0,
+        })
+    }
+
+    pub fn get_link(&mut self, name: &str) -> io::Result<Link> {
+        if name.is_empty() || name.len() >= libc::IFNAMSIZ || name.contains(['/', '\0']) {
+            return Err(io::Error::from_raw_os_error(libc::ENODEV));
+        }
+        let mut name_attr = name.as_bytes().to_vec();
+        name_attr.push(0);
+        let msg = self.request(
+            RTM_GETLINK,
+            0,
+            ifinfomsg(0, 0, 0),
+            &[(IFLA_IFNAME, &name_attr)],
+        );
+        let reply = self.transact(&msg)?;
+        parse_link(&reply)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "bad RTM_NEWLINK reply"))
+    }
+
+    pub fn set_address(&mut self, index: i32, mac: MacAddr) -> io::Result<()> {
+        let msg = self.request(
+            RTM_NEWLINK,
+            NLM_F_ACK,
+            ifinfomsg(index, 0, 0),
+            &[(IFLA_ADDRESS, &mac.0)],
+        );
+        self.transact(&msg).map(|_| ())
+    }
+
+    pub fn set_up(&mut self, index: i32, up: bool) -> io::Result<()> {
+        let flags = if up { IFF_UP } else { 0 };
+        let msg = self.request(RTM_NEWLINK, NLM_F_ACK, ifinfomsg(index, flags, IFF_UP), &[]);
+        self.transact(&msg).map(|_| ())
+    }
+
+    fn request(
+        &mut self,
+        kind: u16,
+        flags: u16,
+        body: [u8; IFINFOMSG_LEN],
+        attrs: &[(u16, &[u8])],
+    ) -> Vec<u8> {
+        self.seq = self.seq.wrapping_add(1);
+        build_message(kind, NLM_F_REQUEST | flags, self.seq, &body, attrs)
+    }
+
+    /// Sends one request and returns the payload of the matching reply.
+    /// Error replies become io errors, a plain ACK returns an empty payload.
+    fn transact(&mut self, msg: &[u8]) -> io::Result<Vec<u8>> {
+        let fd = self.fd.as_raw_fd();
+        let n = unsafe { libc::send(fd, msg.as_ptr().cast(), msg.len(), 0) };
+        if n < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut buf = vec![0u8; 32 * 1024];
+        loop {
+            let n = unsafe { libc::recv(fd, buf.as_mut_ptr().cast(), buf.len(), 0) };
+            if n < 0 {
+                let err = io::Error::last_os_error();
+                if err.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(err);
+            }
+            for (kind, seq, payload) in split_messages(&buf[..n as usize]) {
+                if seq != self.seq {
+                    continue;
+                }
+                if kind == NLMSG_ERROR {
+                    let code = payload
+                        .get(..4)
+                        .map(|b| i32::from_ne_bytes(b.try_into().unwrap()))
+                        .unwrap_or(-libc::EIO);
+                    return if code == 0 {
+                        Ok(Vec::new())
+                    } else {
+                        Err(io::Error::from_raw_os_error(-code))
+                    };
+                }
+                return Ok(payload.to_vec());
+            }
+        }
+    }
+}
+
+fn align4(n: usize) -> usize {
+    (n + 3) & !3
+}
+
+fn ifinfomsg(index: i32, flags: u32, change: u32) -> [u8; IFINFOMSG_LEN] {
+    // family, pad, type, index, flags, change
+    let mut b = [0u8; IFINFOMSG_LEN];
+    b[0] = libc::AF_UNSPEC as u8;
+    b[4..8].copy_from_slice(&index.to_ne_bytes());
+    b[8..12].copy_from_slice(&flags.to_ne_bytes());
+    b[12..16].copy_from_slice(&change.to_ne_bytes());
+    b
+}
+
+fn build_message(kind: u16, flags: u16, seq: u32, body: &[u8], attrs: &[(u16, &[u8])]) -> Vec<u8> {
+    let mut msg = vec![0u8; NLMSG_HDRLEN];
+    msg.extend_from_slice(body);
+    msg.resize(align4(msg.len()), 0);
+    for (ty, data) in attrs {
+        let len = 4 + data.len();
+        msg.extend_from_slice(&(len as u16).to_ne_bytes());
+        msg.extend_from_slice(&ty.to_ne_bytes());
+        msg.extend_from_slice(data);
+        msg.resize(align4(msg.len()), 0);
+    }
+    let total = msg.len() as u32;
+    msg[0..4].copy_from_slice(&total.to_ne_bytes());
+    msg[4..6].copy_from_slice(&kind.to_ne_bytes());
+    msg[6..8].copy_from_slice(&flags.to_ne_bytes());
+    msg[8..12].copy_from_slice(&seq.to_ne_bytes());
+    msg
+}
+
+/// Splits a receive buffer into (type, seq, payload) tuples.
+fn split_messages(buf: &[u8]) -> Vec<(u16, u32, &[u8])> {
+    let mut out = Vec::new();
+    let mut off = 0;
+    while off + NLMSG_HDRLEN <= buf.len() {
+        let len = u32::from_ne_bytes(buf[off..off + 4].try_into().unwrap()) as usize;
+        if len < NLMSG_HDRLEN || off + len > buf.len() {
+            break;
+        }
+        let kind = u16::from_ne_bytes(buf[off + 4..off + 6].try_into().unwrap());
+        let seq = u32::from_ne_bytes(buf[off + 8..off + 12].try_into().unwrap());
+        out.push((kind, seq, &buf[off + NLMSG_HDRLEN..off + len]));
+        off += align4(len);
+    }
+    out
+}
+
+fn parse_attrs(mut buf: &[u8]) -> Vec<(u16, &[u8])> {
+    let mut out = Vec::new();
+    while buf.len() >= 4 {
+        let len = u16::from_ne_bytes([buf[0], buf[1]]) as usize;
+        let ty = u16::from_ne_bytes([buf[2], buf[3]]) & 0x3fff;
+        if len < 4 || len > buf.len() {
+            break;
+        }
+        out.push((ty, &buf[4..len]));
+        buf = &buf[align4(len).min(buf.len())..];
+    }
+    out
+}
+
+fn parse_link(payload: &[u8]) -> Option<Link> {
+    if payload.len() < IFINFOMSG_LEN {
+        return None;
+    }
+    let mut link = Link {
+        index: i32::from_ne_bytes(payload[4..8].try_into().ok()?),
+        name: String::new(),
+        link_type: u16::from_ne_bytes(payload[2..4].try_into().ok()?),
+        flags: u32::from_ne_bytes(payload[8..12].try_into().ok()?),
+        address: None,
+        perm_address: None,
+    };
+    for (ty, data) in parse_attrs(&payload[IFINFOMSG_LEN..]) {
+        match ty {
+            IFLA_ADDRESS => link.address = MacAddr::from_slice(data),
+            IFLA_PERM_ADDRESS => link.perm_address = MacAddr::from_slice(data),
+            IFLA_IFNAME => {
+                let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
+                link.name = String::from_utf8_lossy(&data[..end]).into_owned();
+            }
+            _ => {}
+        }
+    }
+    Some(link)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_aligned_message() {
+        let msg = build_message(
+            RTM_GETLINK,
+            NLM_F_REQUEST,
+            7,
+            &ifinfomsg(3, 0, 0),
+            &[(IFLA_IFNAME, b"lo\0")],
+        );
+        // header + ifinfomsg + attr(4 + 3 padded to 8)
+        assert_eq!(msg.len(), 16 + 16 + 8);
+        assert_eq!(u32::from_ne_bytes(msg[0..4].try_into().unwrap()), 40);
+        assert_eq!(
+            u16::from_ne_bytes(msg[4..6].try_into().unwrap()),
+            RTM_GETLINK
+        );
+        assert_eq!(u32::from_ne_bytes(msg[8..12].try_into().unwrap()), 7);
+        assert_eq!(i32::from_ne_bytes(msg[20..24].try_into().unwrap()), 3);
+        assert_eq!(u16::from_ne_bytes(msg[32..34].try_into().unwrap()), 7);
+        assert_eq!(&msg[36..39], b"lo\0");
+    }
+
+    #[test]
+    fn parses_link_reply() {
+        let body = ifinfomsg(5, IFF_UP, 0);
+        let msg = build_message(
+            RTM_NEWLINK,
+            0,
+            1,
+            &body,
+            &[
+                (IFLA_IFNAME, b"eth9\0"),
+                (IFLA_ADDRESS, &[0x02, 0, 0, 0, 0, 1]),
+                (IFLA_PERM_ADDRESS, &[0x00, 0x1b, 0x21, 1, 2, 3]),
+            ],
+        );
+        let msgs = split_messages(&msg);
+        assert_eq!(msgs.len(), 1);
+        let link = parse_link(msgs[0].2).unwrap();
+        assert_eq!(link.index, 5);
+        assert_eq!(link.name, "eth9");
+        assert!(link.is_up());
+        assert_eq!(link.address.unwrap().to_string(), "02:00:00:00:00:01");
+        assert_eq!(link.perm_address.unwrap().to_string(), "00:1b:21:01:02:03");
+    }
+
+    #[test]
+    fn split_ignores_truncated_data() {
+        let msg = build_message(NLMSG_ERROR, 0, 1, &[0u8; 4], &[]);
+        let mut buf = msg.clone();
+        buf.extend_from_slice(&[0xff; 10]);
+        assert_eq!(split_messages(&buf).len(), 1);
+        assert!(split_messages(&msg[..10]).is_empty());
+    }
+
+    #[test]
+    fn rejects_bad_names_without_syscall() {
+        let mut nl = Netlink::open().unwrap();
+        for name in ["", "a/b", "0123456789abcdefXYZ"] {
+            let err = nl.get_link(name).unwrap_err();
+            assert_eq!(err.raw_os_error(), Some(libc::ENODEV));
+        }
+    }
+}

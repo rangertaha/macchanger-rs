@@ -2,5 +2,16 @@
 name = "macchanger-rs"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
+description = "Show and change network interface MAC addresses on Linux"
+license = "MIT"
+repository = "https://github.com/rangertaha/macchanger-rs"
+readme = "README.md"
 
 [dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
