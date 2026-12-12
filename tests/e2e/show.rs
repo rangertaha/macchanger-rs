@@ -70,3 +70,29 @@ fn version() {
         format!("macchanger-rs {}\n", env!("CARGO_PKG_VERSION"))
     );
 }
+
+#[test]
+fn json_has_no_vendor_for_an_all_zero_address() {
+    // 00:00:00 is a real MA-L assignment, but an all-zero address means no address.
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("e2e-xerox-oui.csv");
+    std::fs::write(
+        &path,
+        "Registry,Assignment,Organization Name,Organization Address\nMA-L,000000,XEROX CORPORATION,US\n",
+    )
+    .unwrap();
+    let path = path.to_string_lossy();
+    let o = run(&["--oui-file", &path, "--json", "lo"]);
+    o.ok();
+    let v: serde_json::Value = serde_json::from_str(&o.stdout).unwrap();
+    assert_eq!(
+        v["current"]["vendor"],
+        serde_json::Value::Null,
+        "{}",
+        o.stdout
+    );
+    let o = run(&["--oui-file", &path, "lo"]);
+    assert_eq!(
+        addr_line(o.lines()[1], "Current MAC:"),
+        ("00:00:00:00:00:00", "no address", "")
+    );
+}

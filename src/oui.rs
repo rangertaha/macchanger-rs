@@ -101,8 +101,10 @@ impl VendorTable {
         self.vendors.is_empty()
     }
 
+    /// The vendor of an address. Locally administered, multicast and all-zero
+    /// addresses (no address at all) have none.
     pub fn lookup(&self, mac: &MacAddr) -> Option<&Vendor> {
-        if mac.is_local() || mac.is_multicast() {
+        if mac.is_local() || mac.is_multicast() || mac.is_zero() {
             return None;
         }
         self.vendors.get(&mac.oui())
