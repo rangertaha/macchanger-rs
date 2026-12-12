@@ -298,9 +298,87 @@ MA-L,333333,\"Quoted\"Tail Ltd,Here\n";
     }
 
     #[test]
+    fn builtin_parser_reports_bad_lines() {
+        let err = |text: &str| format!("{:#}", parse_builtin(text).unwrap_err());
+        let head = "assignment,kind,organization\n";
+        assert_eq!(
+            err(&format!("{head}001B21,wired\n")),
+            "line 2: expected 3 fields"
+        );
+        assert!(err(&format!("{head}001B21,wired,Intel\nXYZ,any,Bad\n")).starts_with("line 3"));
+        assert_eq!(
+            err(&format!("{head}001B21,cable,Intel\n")),
+            "line 2: bad kind"
+        );
+        let ok = parse_builtin(&format!("{head}001B21, wireless ,  Intel  ")).unwrap();
+        assert_eq!(
+            ok,
+            [Vendor {
+                oui: [0x00, 0x1b, 0x21],
+                kind: Kind::Wireless,
+                name: "Intel".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn ieee_parser_skips_bad_rows() {
+        let text = "Registry,Assignment,Organization Name\n\
+MA-L,NOTHEX,Bad Assignment\n\
+MA-L,001B21\n\
+\n\
+MA-L,286FB9,Nokia   Shanghai\tBell";
+        let v = parse_ieee(text).unwrap();
+        assert_eq!(v.len(), 1);
+        // The last row has no newline, and runs of whitespace in names are collapsed.
+        assert_eq!(v[0].oui, [0x28, 0x6f, 0xb9]);
+        assert_eq!(v[0].name, "Nokia Shanghai Bell");
+    }
+
+    #[test]
+    fn csv_last_row_without_newline() {
+        assert_eq!(parse_csv("a,b\nc,d"), [["a", "b"], ["c", "d"]]);
+        assert_eq!(parse_csv("a,b\nc,"), [vec!["a", "b"], vec!["c", ""]]);
+        assert!(parse_csv("").is_empty());
+    }
+
+    #[test]
+    fn unreadable_oui_file_is_an_error() {
+        let err = VendorTable::with_ieee_file(Path::new("/nonexistent/oui.csv"))
+            .err()
+            .unwrap();
+        assert_eq!(err.to_string(), "can't read OUI file /nonexistent/oui.csv");
+    }
+
+    #[test]
+    fn kind_matching() {
+        assert!(Kind::Any.matches(Kind::Wired));
+        assert!(Kind::Wired.matches(Kind::Any));
+        assert!(Kind::Wireless.matches(Kind::Wireless));
+        assert!(!Kind::Wired.matches(Kind::Wireless));
+        assert!(!Kind::Wireless.matches(Kind::Wired));
+        assert_eq!(Kind::parse(" wired "), Some(Kind::Wired));
+        assert_eq!(Kind::parse("WIRED"), None);
+    }
+
+    #[test]
+    fn user_path_follows_xdg() {
+        // Read only: the variables are inspected, not changed.
+        let path = user_path();
+        match std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
+            Some(base) => assert_eq!(
+                path,
+                Some(PathBuf::from(base).join("macchanger-rs/oui.csv"))
+            ),
+            None => assert!(path.is_none_or(|p| p.ends_with(".local/share/macchanger-rs/oui.csv"))),
+        }
+    }
+
+    #[test]
     fn builtin_table_is_valid() {
         let t = VendorTable::builtin();
         assert!(t.len() > 50);
+        assert!(!t.is_empty());
         for v in t.vendors.values() {
             let m = MacAddr([v.oui[0], v.oui[1], v.oui[2], 0, 0, 1]);
             assert!(!m.is_multicast() && !m.is_local(), "{}", v.oui_string());
