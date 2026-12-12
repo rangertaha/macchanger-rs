@@ -14,7 +14,10 @@ const NLM_F_REQUEST: u16 = 0x1;
 const NLM_F_ACK: u16 = 0x4;
 const IFLA_ADDRESS: u16 = 1;
 const IFLA_IFNAME: u16 = 3;
+const IFLA_ALT_IFNAME: u16 = 53;
 const IFLA_PERM_ADDRESS: u16 = 54;
+/// Longest alternative name plus the NUL (ALTIFNAMSIZ).
+const ALTIFNAMSIZ: usize = 128;
 const IFF_UP: u32 = 0x1;
 
 #[derive(Debug, Clone)]
@@ -56,18 +59,20 @@ impl Netlink {
         })
     }
 
+    /// Looks a link up by name or alternative name.
     pub fn get_link(&mut self, name: &str) -> io::Result<Link> {
-        if name.is_empty() || name.len() >= libc::IFNAMSIZ || name.contains(['/', '\0']) {
+        if name.is_empty() || name.len() >= ALTIFNAMSIZ || name.contains(['/', '\0']) {
             return Err(io::Error::from_raw_os_error(libc::ENODEV));
         }
         let mut name_attr = name.as_bytes().to_vec();
         name_attr.push(0);
-        let msg = self.request(
-            RTM_GETLINK,
-            0,
-            ifinfomsg(0, 0, 0),
-            &[(IFLA_IFNAME, &name_attr)],
-        );
+        // IFLA_IFNAME also finds altnames, but only short ones fit in it.
+        let attr = if name.len() < libc::IFNAMSIZ {
+            IFLA_IFNAME
+        } else {
+            IFLA_ALT_IFNAME
+        };
+        let msg = self.request(RTM_GETLINK, 0, ifinfomsg(0, 0, 0), &[(attr, &name_attr)]);
         let reply = self.transact(&msg)?;
         parse_link(&reply)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "bad RTM_NEWLINK reply"))
@@ -304,7 +309,8 @@ mod tests {
     #[test]
     fn rejects_bad_names_without_syscall() {
         let mut nl = Netlink::open().unwrap();
-        for name in ["", "a/b", "0123456789abcdefXYZ"] {
+        let too_long = "x".repeat(ALTIFNAMSIZ);
+        for name in ["", "a/b", "nul\0", &too_long] {
             let err = nl.get_link(name).unwrap_err();
             assert_eq!(err.raw_os_error(), Some(libc::ENODEV));
         }

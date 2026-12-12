@@ -217,3 +217,31 @@ fn large_netlink_reply() {
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert_eq!(value(&o.stdout, "addr"), new_mac(&o.stdout));
 }
+
+#[test]
+#[ignore = "needs unshare and ip"]
+fn long_altname() {
+    // Altnames can be up to 127 characters, longer than an interface name.
+    let Some(o) = ns(&format!(
+        "{SHOW}
+         ip link add d0 type dummy
+         ip link property add dev d0 altname a-rather-long-alternative-name || {{ echo noalt=1; exit 0; }}
+         \"$BIN\" a-rather-long-alternative-name; echo show_rc=$?
+         \"$BIN\" -m 02:00:00:00:00:44 a-rather-long-alternative-name; echo set_rc=$?
+         show d0"
+    )) else {
+        return;
+    };
+    if o.stdout.contains("noalt=1") {
+        eprintln!("skipped: no altname support");
+        return;
+    }
+    assert_eq!(value(&o.stdout, "show_rc"), "0", "{}", o.stderr);
+    assert!(
+        o.stdout.starts_with("Interface:     d0 (index "),
+        "{}",
+        o.stdout
+    );
+    assert_eq!(value(&o.stdout, "set_rc"), "0", "{}", o.stderr);
+    assert_eq!(value(&o.stdout, "addr"), "02:00:00:00:00:44");
+}
