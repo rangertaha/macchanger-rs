@@ -38,7 +38,8 @@ pub struct Cli {
     pub show: bool,
 
     /// Keep the vendor bytes and randomize the rest
-    #[arg(short, long)]
+    // macchanger spells it --endding.
+    #[arg(short, long, alias = "endding")]
     pub ending: bool,
 
     /// Random vendor of the same kind (wired/wireless)

@@ -2,6 +2,7 @@
 //! changes use --dry-run, and the one real change attempt only runs unprivileged.
 
 mod change;
+mod compat;
 mod list;
 mod output;
 mod privileges;
