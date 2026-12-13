@@ -26,6 +26,8 @@ Environment:
     version,
     about = "Show and change network interface MAC addresses on Linux",
     after_help = AFTER_HELP,
+    // Like getopt_long in macchanger: --rand for --random.
+    infer_long_args = true,
     group(ArgGroup::new("action").args(["show", "ending", "another", "any", "random", "permanent", "mac", "list"]))
 )]
 pub struct Cli {

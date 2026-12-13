@@ -16,3 +16,29 @@ fn endding_is_an_alias_of_ending() {
     assert_eq!(o.code, 2);
     assert!(o.stderr.contains("cannot be used with"), "{}", o.stderr);
 }
+
+#[test]
+fn long_options_can_be_abbreviated() {
+    // macchanger uses getopt_long, which takes any unambiguous prefix.
+    assert_eq!(run(&["--sh", "lo"]).ok().stdout, run(&["lo"]).stdout);
+    for flag in ["--rand", "--ran", "--end", "--endd"] {
+        let o = run(&[flag, "--dry", "lo"]);
+        o.ok();
+        assert!(o.lines()[2].starts_with("New MAC:"), "{flag}: {}", o.stdout);
+    }
+    let o = run(&["--ma=02:00:00:00:00:01", "--dry", "lo"]);
+    o.ok();
+    assert_eq!(addr_line(o.lines()[2], "New MAC:").0, "02:00:00:00:00:01");
+    assert_eq!(
+        run(&["--li=vmware"]).ok().stdout,
+        run(&["-l", "vmware"]).stdout
+    );
+}
+
+#[test]
+fn ambiguous_abbreviations_are_refused() {
+    // --an could be --another or --any.
+    let o = run(&["--an", "-n", "lo"]);
+    assert_eq!(o.code, 2);
+    assert!(o.stderr.contains("'--an'"), "{}", o.stderr);
+}
