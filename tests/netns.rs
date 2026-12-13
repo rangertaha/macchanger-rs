@@ -359,3 +359,178 @@ fn signal_while_down_after_a_failed_change() {
          error: interrupted by SIGTERM, stopped after the change of d0 finished\n"
     );
 }
+
+/// Runs `$BIN ARGS d0` on an up dummy d0 with the VMware address 00:50:56:01:02:03,
+/// then prints "rc=", "addr=" and "up=".
+fn on_vmware_dummy(args: &str) -> Option<Out> {
+    ns(&format!(
+        "{SHOW}set -e
+         ip link add d0 type dummy
+         ip link set d0 address 00:50:56:01:02:03 up
+         set +e
+         \"$BIN\" {args} d0
+         echo rc=$?
+         show d0"
+    ))
+}
+
+/// The lines before "rc=".
+fn tool_lines(stdout: &str) -> Vec<&str> {
+    stdout
+        .lines()
+        .take_while(|l| !l.starts_with("rc="))
+        .collect()
+}
+
+const CURRENT: &str = "Current MAC:   00:50:56:01:02:03 (VMware, Inc.)";
+const PERMANENT: &str = "Permanent MAC: none";
+
+/// "New MAC:       <mac> (<note>)" split into mac and note.
+fn new_line(line: &str) -> (&str, &str) {
+    let rest = line
+        .strip_prefix("New MAC:       ")
+        .unwrap_or_else(|| panic!("not a New MAC line: {line:?}"));
+    let (mac, note) = rest.split_once(' ').unwrap();
+    let note = note
+        .strip_prefix('(')
+        .and_then(|n| n.strip_suffix(')'))
+        .unwrap_or_else(|| panic!("no note in {line:?}"));
+    (mac, note)
+}
+
+// The invocations below are the ones from macchanger's man page, --help and README,
+// in the same spelling, so scripts written for macchanger work unchanged.
+
+#[test]
+#[ignore = "needs unshare and ip"]
+fn macchanger_show() {
+    for args in ["-s", "--show", ""] {
+        let Some(o) = on_vmware_dummy(args) else {
+            return;
+        };
+        let lines = tool_lines(&o.stdout);
+        assert_eq!(lines.len(), 3, "{args}: {}", o.stdout);
+        assert_eq!(lines[0], CURRENT, "{args}");
+        assert_eq!(lines[1], PERMANENT, "{args}");
+        assert!(lines[2].starts_with("Interface:     d0 (index "), "{args}");
+        assert!(lines[2].ends_with(", up, wired)"), "{args}: {}", lines[2]);
+        assert_eq!(value(&o.stdout, "rc"), "0", "{args}");
+        assert!(o.stderr.is_empty(), "{args}: {}", o.stderr);
+    }
+}
+
+#[test]
+#[ignore = "needs unshare and ip"]
+fn macchanger_change_modes() {
+    type Check = fn(&str, &str) -> bool;
+    let modes: [(&str, Check); 11] = [
+        ("-r", |m, n| {
+            octet0(m) & 0b11 == 0b10 && n == "locally administered"
+        }),
+        ("--random", |m, _| octet0(m) & 0b11 == 0b10),
+        ("-r -b", |m, n| octet0(m) & 0b11 == 0 && n == "unknown"),
+        ("--random --bia", |m, _| octet0(m) & 0b11 == 0),
+        ("-e", |m, n| {
+            m.starts_with("00:50:56:") && n == "VMware, Inc."
+        }),
+        ("--ending", |m, _| m.starts_with("00:50:56:")),
+        ("--endding", |m, _| m.starts_with("00:50:56:")),
+        ("-a", |m, n| octet0(m) & 0b11 == 0 && n != "unknown"),
+        ("--another", |m, n| octet0(m) & 0b11 == 0 && n != "unknown"),
+        ("-A", |m, n| octet0(m) & 0b11 == 0 && n != "unknown"),
+        ("-m 00:11:22:33:44:55", |m, n| {
+            m == "00:11:22:33:44:55" && n == "unknown"
+        }),
+    ];
+    for (args, check) in modes {
+        let Some(o) = on_vmware_dummy(args) else {
+            return;
+        };
+        assert_eq!(value(&o.stdout, "rc"), "0", "{args}: {}", o.stderr);
+        assert!(o.stderr.is_empty(), "{args}: {}", o.stderr);
+        let lines = tool_lines(&o.stdout);
+        assert_eq!(lines.len(), 3, "{args}: {}", o.stdout);
+        assert_eq!(lines[0], CURRENT, "{args}");
+        assert_eq!(lines[1], PERMANENT, "{args}");
+        let (mac, note) = new_line(lines[2]);
+        assert!(check(mac, note), "{args}: {}", lines[2]);
+        assert_ne!(mac, "00:50:56:01:02:03", "{args}");
+        assert_eq!(value(&o.stdout, "addr"), mac, "{args}");
+        assert_eq!(value(&o.stdout, "up"), "1", "{args}");
+    }
+}
+
+#[test]
+#[ignore = "needs unshare and ip"]
+fn macchanger_mac_spellings() {
+    for args in [
+        "-m 02:11:22:33:44:55",
+        "-m02:11:22:33:44:55",
+        "--mac 02:11:22:33:44:55",
+        "--mac=02:11:22:33:44:55",
+    ] {
+        let Some(o) = on_vmware_dummy(args) else {
+            return;
+        };
+        assert_eq!(value(&o.stdout, "rc"), "0", "{args}: {}", o.stderr);
+        assert_eq!(
+            tool_lines(&o.stdout)[2],
+            "New MAC:       02:11:22:33:44:55 (locally administered)",
+            "{args}"
+        );
+        assert_eq!(value(&o.stdout, "addr"), "02:11:22:33:44:55", "{args}");
+    }
+}
+
+#[test]
+#[ignore = "needs unshare and ip"]
+fn macchanger_bia_without_random() {
+    // macchanger warns and does the rest. Here that is showing the address.
+    let Some(o) = on_vmware_dummy("-b") else {
+        return;
+    };
+    assert_eq!(value(&o.stdout, "rc"), "0", "{}", o.stderr);
+    assert_eq!(
+        o.stderr,
+        "warning: --bia only works with --random and is ignored\n"
+    );
+    assert_eq!(tool_lines(&o.stdout)[0], CURRENT);
+    assert_eq!(value(&o.stdout, "addr"), "00:50:56:01:02:03");
+}
+
+#[test]
+#[ignore = "needs unshare and ip"]
+fn macchanger_permanent_without_one() {
+    // A dummy has no burned-in address. macchanger tries 00:00:00:00:00:00 and the
+    // kernel refuses it, macchanger-rs says why. Both exit with 1.
+    let Some(o) = on_vmware_dummy("-p") else {
+        return;
+    };
+    assert_eq!(value(&o.stdout, "rc"), "1");
+    assert_eq!(
+        o.stderr,
+        "error: no permanent address is known for this interface\n"
+    );
+    assert_eq!(value(&o.stdout, "addr"), "00:50:56:01:02:03");
+}
+
+#[test]
+#[ignore = "needs unshare and ip"]
+fn macchanger_list() {
+    let Some(o) = ns("\"$BIN\" --list=VMware; echo rc=$?; \"$BIN\" -l | wc -l") else {
+        return;
+    };
+    let lines = tool_lines(&o.stdout);
+    assert_eq!(
+        lines,
+        [
+            "00:05:69  wired     VMware, Inc.",
+            "00:0c:29  wired     VMware, Inc.",
+            "00:1c:14  wired     VMware, Inc.",
+            "00:50:56  wired     VMware, Inc.",
+        ]
+    );
+    assert_eq!(value(&o.stdout, "rc"), "0");
+    let all: usize = o.stdout.lines().last().unwrap().trim().parse().unwrap();
+    assert!(all > 50, "{all}");
+}
