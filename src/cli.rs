@@ -49,7 +49,8 @@ pub struct Cli {
     pub another: bool,
 
     /// Random vendor of any kind
-    #[arg(short = 'A', long = "any")]
+    // macchanger's undocumented long name for -A is --another_any.
+    #[arg(short = 'A', long = "any", alias = "another_any")]
     pub any: bool,
 
     /// Fully random locally administered unicast MAC

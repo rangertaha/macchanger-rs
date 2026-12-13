@@ -59,3 +59,17 @@ fn bia_without_random_is_ignored_with_a_warning() {
     o.ok();
     assert!(o.stderr.is_empty(), "{}", o.stderr);
 }
+
+#[test]
+fn another_any_is_an_alias_of_any() {
+    // macchanger's long option for -A is --another_any. Its help doesn't list it.
+    for flag in ["--another_any", "--another_a", "-A", "--any"] {
+        let o = run(&[flag, "--oui-file", &crate::fixture("oui.csv"), "-n", "lo"]);
+        o.ok();
+        let (_, note, _) = addr_line(o.lines()[2], "New MAC:");
+        assert_ne!(note, "unknown", "{flag}");
+    }
+    // An exact name still wins over a longer one it is a prefix of.
+    let o = run(&["--another", "-r", "-n", "lo"]);
+    assert!(o.stderr.contains("'--another'"), "{}", o.stderr);
+}
