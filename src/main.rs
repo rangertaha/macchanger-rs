@@ -210,6 +210,10 @@ fn show(
         out!("{}", serde_json::to_string_pretty(&out)?);
         return Ok(());
     }
+    // The first two lines are the same as macchanger's, so scripts that read them by
+    // position keep working.
+    out!("Current MAC:   {}", describe(link.address, vendors));
+    out!("Permanent MAC: {}", describe(permanent, vendors));
     let state = if link.is_up() { "up" } else { "down" };
     out!(
         "Interface:     {} (index {}, {}, {})",
@@ -218,8 +222,6 @@ fn show(
         state,
         iface_kind(kind)
     );
-    out!("Current MAC:   {}", describe(link.address, vendors));
-    out!("Permanent MAC: {}", describe(permanent, vendors));
     Ok(())
 }
 

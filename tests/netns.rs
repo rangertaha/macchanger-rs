@@ -238,7 +238,7 @@ fn long_altname() {
     }
     assert_eq!(value(&o.stdout, "show_rc"), "0", "{}", o.stderr);
     assert!(
-        o.stdout.starts_with("Interface:     d0 (index "),
+        o.stdout.contains("\nInterface:     d0 (index "),
         "{}",
         o.stdout
     );

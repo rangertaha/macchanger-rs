@@ -6,15 +6,16 @@ fn text_on_loopback() {
     o.ok();
     let lines = o.lines();
     assert_eq!(lines.len(), 3, "{}", o.stdout);
-    let iface = lines[0].strip_prefix("Interface:     lo (index ").unwrap();
+    // The first two lines are macchanger's, so `head -n 1` still gives the current MAC.
+    assert_eq!(
+        addr_line(lines[0], "Current MAC:"),
+        ("00:00:00:00:00:00", "no address", "")
+    );
+    assert_eq!(addr_line(lines[1], "Permanent MAC:"), ("none", "", ""));
+    let iface = lines[2].strip_prefix("Interface:     lo (index ").unwrap();
     let (index, rest) = iface.split_once(", ").unwrap();
     assert!(index.parse::<u32>().unwrap() > 0);
     assert!(rest == "up, other)" || rest == "down, other)", "{rest}");
-    assert_eq!(
-        addr_line(lines[1], "Current MAC:"),
-        ("00:00:00:00:00:00", "no address", "")
-    );
-    assert_eq!(addr_line(lines[2], "Permanent MAC:"), ("none", "", ""));
     assert!(o.stderr.is_empty());
 }
 
@@ -112,7 +113,7 @@ fn json_has_no_vendor_for_an_all_zero_address() {
     );
     let o = run(&["--oui-file", &path, "lo"]);
     assert_eq!(
-        addr_line(o.lines()[1], "Current MAC:"),
+        addr_line(o.lines()[0], "Current MAC:"),
         ("00:00:00:00:00:00", "no address", "")
     );
 }

@@ -63,9 +63,9 @@ Show an interface:
 
 ```
 $ macchanger-rs lo
-Interface:     lo (index 1, up, other)
 Current MAC:   00:00:00:00:00:00 (no address)
 Permanent MAC: none
+Interface:     lo (index 1, up, other)
 ```
 
 The same as JSON:
