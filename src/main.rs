@@ -242,7 +242,7 @@ fn describe(mac: Option<MacAddr>, vendors: &VendorTable) -> String {
         vendors
             .lookup(&mac)
             .map(|v| v.name.as_str())
-            .unwrap_or("unknown vendor")
+            .unwrap_or("unknown")
     };
     format!("{mac} ({note})")
 }
@@ -285,9 +285,9 @@ mod tests {
             "02:50:56:00:00:01 (locally administered)"
         );
         assert_eq!(d("00:50:56:00:00:01"), "00:50:56:00:00:01 (VMware, Inc.)");
-        assert_eq!(d("00:00:01:00:00:01"), "00:00:01:00:00:01 (unknown vendor)");
+        assert_eq!(d("00:00:01:00:00:01"), "00:00:01:00:00:01 (unknown)");
         // A multicast address has no vendor, even with a known OUI.
-        assert_eq!(d("01:50:56:00:00:01"), "01:50:56:00:00:01 (unknown vendor)");
+        assert_eq!(d("01:50:56:00:00:01"), "01:50:56:00:00:01 (unknown)");
     }
 
     #[test]

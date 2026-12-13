@@ -60,7 +60,7 @@ fn another_and_any_pick_known_vendors() {
         let (mac, note) = dry_run(&run(&[flag, "-n", "lo"]), "lo");
         assert_eq!(octet0(&mac) & 0b11, 0, "{mac}");
         assert!(
-            note != "unknown vendor" && note != "locally administered",
+            note != "unknown" && note != "locally administered",
             "{flag}: {note}"
         );
     }
@@ -72,7 +72,7 @@ fn another_uses_fixture_vendors() {
     let names: Vec<String> = (0..40)
         .map(|_| dry_run(&run(&["--oui-file", &path, "-A", "-n", "lo"]), "lo").1)
         .collect();
-    assert!(names.iter().all(|n| n != "unknown vendor"));
+    assert!(names.iter().all(|n| n != "unknown"));
 }
 
 #[test]

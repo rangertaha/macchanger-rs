@@ -24,7 +24,7 @@ Show:
 * The current address matched on all 4 interfaces.
 * The permanent address matched on the wired and wireless cards.
 * Loopback and the bridge have no permanent address. macchanger prints `00:00:00:00:00:00 (XEROX CORPORATION)`, macchanger-rs prints `none`.
-* macchanger printed `unknown` for the vendor of both cards. With the full IEEE file, macchanger-rs named both. With only the built-in subset it prints `unknown vendor` for them too.
+* macchanger printed `unknown` for the vendor of both cards. With the full IEEE file, macchanger-rs named both. With only the built-in subset it prints `unknown` for them too, like macchanger.
 * For the bridge's locally administered address macchanger prints `unknown`, macchanger-rs prints `locally administered`.
 * For a missing interface macchanger prints `[ERROR] Set device name: No such device`, macchanger-rs prints `error: no such interface: NAME`. Both exit with 1.
 
