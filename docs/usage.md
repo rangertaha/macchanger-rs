@@ -19,6 +19,8 @@ macchanger-rs [OPTIONS] [INTERFACE]
 | `-j`, `--json` | JSON output for show |
 | `--oui-file PATH` | IEEE oui.csv to load on top of the built-in subset |
 
+The options are the same as macchanger 1.7.0's. `--endding` is accepted for `--ending` and `--another_any` for `-A`, long options can be shortened as long as they are unambiguous (`--rand`), and `-b` without `-r` is ignored with a warning. See [Compared with macchanger](comparison.md) for the differences.
+
 MAC addresses can be written as `00:11:22:aa:bb:cc`, `00-11-22-aa-bb-cc`, `0011.22aa.bbcc` or `001122aabbcc`.
 
 ## Show

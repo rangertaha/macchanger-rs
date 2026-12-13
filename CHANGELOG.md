@@ -19,6 +19,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Clear error without root or CAP_NET_ADMIN
 - `--dry-run` for every change
 - Vendor list from the IEEE OUI registry, with a small built-in subset and `scripts/update-oui.sh`
+- Takes macchanger 1.7.0's options, including `--endding`, `--another_any` and shortened long options like `--rand`, and prints the same `Current MAC:`, `Permanent MAC:` and `New MAC:` lines
 - Man page and bash, zsh and fish completions
 - .deb, .rpm and static musl tarball builds
 

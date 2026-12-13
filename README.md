@@ -141,9 +141,39 @@ sudo /usr/share/macchanger-rs/update-oui.sh /var/lib/macchanger-rs/oui.csv   # f
 
 macchanger-rs loads `~/.local/share/macchanger-rs/oui.csv` or else `/var/lib/macchanger-rs/oui.csv` if they exist. You can also point to a file with `--oui-file PATH` or `MACCHANGER_OUI_FILE`. Entries that only come from the full registry are tagged `any`.
 
+## Compatibility with macchanger
+
+macchanger-rs takes the options of [macchanger](https://github.com/alobbs/macchanger) 1.7.0 with the same meaning, so scripts like `macchanger -r eth0` or `macchanger -s eth0 | head -n 1` work after swapping the name. Output uses the same `Current MAC:`, `Permanent MAC:` and `New MAC:` lines, and unknown vendors are shown as `unknown`.
+
+| macchanger | macchanger-rs |
+|---|---|
+| `-h`, `--help` | same |
+| `-V`, `--version` | same, prints `macchanger-rs 0.1.0` |
+| `-s`, `--show` | same, adds an `Interface:` line after the two address lines |
+| `-e`, `--ending`, `--endding` | same (`--endding` is a hidden alias) |
+| `-a`, `--another` | same |
+| `-A`, `--another_any` | same (`--another_any` is a hidden alias), plus `--any` |
+| `-p`, `--permanent` | same |
+| `-r`, `--random` | same |
+| `-l`, `--list[=keyword]` | same, `-l keyword` also works |
+| `-b`, `--bia` | same, ignored with a warning without `-r` |
+| `-m`, `--mac=XX:XX:XX:XX:XX:XX` | same |
+| `--rand`, `--sh`, ... | same, long options can be shortened |
+
+Intended differences:
+
+* No permanent address is shown as `none` instead of `00:00:00:00:00:00 (XEROX CORPORATION)`, and locally administered addresses as `locally administered` instead of a vendor lookup.
+* `-l` prints `OUI  kind  vendor` lines with a count on stderr instead of numbered sections. The search is case-insensitive and also matches OUIs, and `-l KEYWORD` searches too (macchanger lists everything then).
+* Usage errors (unknown option, bad MAC, missing interface) exit with 2 and a short message. macchanger prints its help and exits with 0.
+* Two actions at once, like `-r -e`, are an error. macchanger silently picks one.
+* Arguments after the interface name are an error. macchanger ignores them.
+* Setting the address the interface already has exits with 0 and says `(already set, nothing to do)`. macchanger prints `It's the same MAC!!` and exits with 1.
+* MAC addresses can also be written with `-` or `.`, without separators or with one digit bytes, and bad hex digits are refused. Multicast and all-zero addresses are refused before touching the interface.
+* Errors start with `error:` instead of `[ERROR]`.
+
 ## Compared with macchanger
 
-`scripts/compare.sh` runs the original [macchanger](https://github.com/alobbs/macchanger) 1.7.0 next to macchanger-rs, read-only (`macchanger -s` and `macchanger --list=` only). No code or data was taken from macchanger.
+`scripts/compare.sh` runs the original [macchanger](https://github.com/alobbs/macchanger) 1.7.0 next to macchanger-rs, read-only (`macchanger -s` and `macchanger --list=` only). `make compare` also runs both with every change option on a dummy interface inside a throwaway namespace (`unshare -rn`) and compares the output line by line and the exit status. No code or data was taken from macchanger, only its man page, its help and how it behaves were compared.
 
 | macchanger | macchanger-rs |
 |---|---|
@@ -154,7 +184,6 @@ On my machine (loopback, wired, wireless and a docker bridge):
 * The current address matched on all 4 interfaces, and the permanent address matched on the wired and wireless ones.
 * Where there's no permanent address (loopback, bridge) macchanger prints `00:00:00:00:00:00 (XEROX CORPORATION)` and macchanger-rs prints `none`. This is on purpose.
 * macchanger showed `unknown` for the vendor of both network cards. macchanger-rs with the full IEEE file named both, since the registry is newer. Locally administered addresses are shown as such instead of looked up.
-* `macchanger --list=KEYWORD` is a case-sensitive name search, and `-l KEYWORD` without `=` lists everything. `macchanger-rs -l KEYWORD` is case-insensitive and also matches OUIs.
 
 Vendor search, macchanger-rs with the full IEEE file:
 

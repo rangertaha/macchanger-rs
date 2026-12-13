@@ -18,7 +18,13 @@ Exit status:
 
 Environment:
   MACCHANGER_OUI_FILE  IEEE oui.csv to load (same as --oui-file)
-  NO_COLOR             disables colored help output";
+  NO_COLOR             disables colored help output
+
+Compatibility with macchanger 1.7.0:
+  Takes the same options. --endding is the same as --ending,
+  --another_any as -A, long options can be shortened (--rand),
+  and -b without -r is ignored with a warning. Differences
+  are in the README.";
 
 #[derive(Parser, Debug)]
 #[command(
