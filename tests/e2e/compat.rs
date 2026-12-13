@@ -42,3 +42,20 @@ fn ambiguous_abbreviations_are_refused() {
     assert_eq!(o.code, 2);
     assert!(o.stderr.contains("'--an'"), "{}", o.stderr);
 }
+
+#[test]
+fn bia_without_random_is_ignored_with_a_warning() {
+    // macchanger warns and goes on, so `-b -e` or `-b` alone still work.
+    let warning = "warning: --bia only works with --random and is ignored\n";
+    let o = run(&["-b", "lo"]);
+    o.ok();
+    assert_eq!(o.stdout, run(&["lo"]).stdout);
+    assert_eq!(o.stderr, warning);
+    let o = run(&["--bia", "-m", "02:00:00:00:00:01", "-n", "lo"]);
+    o.ok();
+    assert_eq!(addr_line(o.lines()[2], "New MAC:").0, "02:00:00:00:00:01");
+    assert_eq!(o.stderr, warning);
+    let o = run(&["-b", "-r", "-n", "lo"]);
+    o.ok();
+    assert!(o.stderr.is_empty(), "{}", o.stderr);
+}

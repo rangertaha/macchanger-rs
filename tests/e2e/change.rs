@@ -167,6 +167,4 @@ fn one_action_at_a_time() {
         assert_eq!(o.code, 2, "{args:?}");
         assert!(o.stderr.contains("cannot be used with"), "{}", o.stderr);
     }
-    let o = run(&["-b", "-n", "lo"]);
-    assert_eq!(o.code, 2);
 }

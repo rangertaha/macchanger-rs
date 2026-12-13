@@ -59,6 +59,9 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: &Cli) -> Result<()> {
+    if cli.bia && !cli.random {
+        err!("warning: --bia only works with --random and is ignored");
+    }
     let vendors = load_vendors(cli)?;
 
     if let Some(term) = &cli.list {

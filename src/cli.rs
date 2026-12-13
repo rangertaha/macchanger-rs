@@ -69,7 +69,8 @@ pub struct Cli {
     pub list: Option<String>,
 
     /// With -r, clear the locally administered bit (looks like a burned-in address)
-    #[arg(short, long, requires = "random")]
+    // Ignored with a warning without -r, like macchanger.
+    #[arg(short, long)]
     pub bia: bool,
 
     /// Print what would change without changing anything
