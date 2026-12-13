@@ -159,6 +159,7 @@ fn change_output_matches_in_a_namespace() {
         "-r -b d0",
         "-a d0",
         "-A d0",
+        "--another_any d0",
         "-s nosuch0",
         "-r nosuch0",
     ];
