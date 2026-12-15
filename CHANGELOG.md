@@ -21,7 +21,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Vendor list from the IEEE OUI registry, with a small built-in subset and `scripts/update-oui.sh`
 - Takes macchanger 1.7.0's options, including `--endding`, `--another_any` and shortened long options like `--rand`, and prints the same `Current MAC:`, `Permanent MAC:` and `New MAC:` lines
 - Man page and bash, zsh and fish completions
-- .deb, .rpm and static musl tarball builds
+- .deb, .rpm and tarball builds for x86_64 and aarch64, all with a static musl binary
 
 [Unreleased]: https://github.com/rangertaha/macchanger-rs/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/rangertaha/macchanger-rs/releases/tag/v0.1.0

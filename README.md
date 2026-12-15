@@ -33,11 +33,11 @@ sudo setcap cap_net_admin+ep /usr/bin/macchanger-rs
 
 ## Installation
 
-Download the .deb, .rpm or static tarball from the [Releases](https://github.com/rangertaha/macchanger-rs/releases) page, then:
+Download the .deb, .rpm or tarball for x86_64 or aarch64 from the [Releases](https://github.com/rangertaha/macchanger-rs/releases) page. All of them hold a static binary, so they install on any distribution release.
 
 ```bash
-sudo apt install ./macchanger-rs_0.1.0_amd64.deb     # Debian, Ubuntu
-sudo dnf install ./macchanger-rs-0.1.0-1.x86_64.rpm  # Fedora, RHEL
+sudo apt install ./macchanger-rs_0.1.0_amd64.deb     # Debian, Ubuntu (or _arm64.deb)
+sudo dnf install ./macchanger-rs-0.1.0-1.x86_64.rpm  # Fedora, RHEL (or .aarch64.rpm)
 ```
 
 The packages install the binary to `/usr/bin`, the man page (`man 8 macchanger-rs`), bash, zsh and fish completions, and the vendor subset and `update-oui.sh` to `/usr/share/macchanger-rs`. Check a download against `SHA256SUMS` from the same release.
@@ -210,7 +210,7 @@ make coverage   # line coverage with cargo-llvm-cov
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag that matches the version in Cargo.toml runs the checks and tests, then builds the .deb, .rpm (x86_64 and aarch64) and a static musl tarball, and attaches them with `SHA256SUMS` to a GitHub Release. Nothing builds on regular pushes. The docs site in `docs/` and the coverage badge data are published to GitHub Pages on the same tags once the repository is public. See [CHANGELOG.md](CHANGELOG.md).
+Pushing a `vX.Y.Z` tag that matches the version in Cargo.toml runs the checks and tests, then builds the .deb, .rpm and tarball for x86_64 and aarch64 from a static musl binary, and attaches them with `SHA256SUMS` to a GitHub Release. Nothing builds on regular pushes. The docs site in `docs/` and the coverage badge data are published to GitHub Pages on the same tags once the repository is public. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 
