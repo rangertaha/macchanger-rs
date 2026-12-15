@@ -34,6 +34,8 @@ Compatibility with macchanger 1.7.0:
     after_help = AFTER_HELP,
     // Like getopt_long in macchanger: --rand for --random.
     infer_long_args = true,
+    // Like getopt_long: an option can be given again, and the last value wins.
+    args_override_self = true,
     group(ArgGroup::new("action").args(["show", "ending", "another", "any", "random", "permanent", "mac", "list"]))
 )]
 pub struct Cli {
