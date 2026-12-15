@@ -79,27 +79,28 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          targets: ${{ matrix.arch == 'x86_64' && 'x86_64-unknown-linux-musl' || '' }}
+          targets: ${{ matrix.arch }}-unknown-linux-musl
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.arch }}
       - run: cargo install --locked cargo-deb cargo-generate-rpm
-      - name: Build .deb and .rpm
-        run: |
-          make deb rpm DIST=dist
-          ls -l dist
-      - name: Build static musl tarball
-        if: matrix.arch == 'x86_64'
+      # The packages hold the static musl binary, so they install on any
+      # glibc version.
+      - name: Build static binary, .deb and .rpm
         run: |
           sudo apt-get update && sudo apt-get install -y musl-tools
-          cargo build --release --locked --target x86_64-unknown-linux-musl
-          name="macchanger-rs-${VERSION}-x86_64-unknown-linux-musl"
+          make deb rpm DIST=dist TARGET="$TARGET"
+          ls -l dist
+      - name: Build static tarball
+        run: |
+          name="macchanger-rs-${VERSION}-${TARGET}"
           mkdir -p "$name/completions"
-          cp target/x86_64-unknown-linux-musl/release/macchanger-rs "$name/"
+          cp "target/$TARGET/release/macchanger-rs" "$name/"
           cp target/assets/macchanger-rs.8.gz "$name/"
           cp target/assets/completions/* "$name/completions/"
           cp README.md LICENSE CHANGELOG.md data/vendors.csv scripts/update-oui.sh "$name/"
@@ -141,20 +142,22 @@ jobs:
             --title "$GITHUB_REF_NAME" \
             --notes-file notes.md
 
-  # Skipped while the repository is private or has no CARGO_REGISTRY_TOKEN secret.
+  # crates.io trusted publishing; skipped while the repository is private.
   publish:
     if: ${{ github.ref_type == 'tag' && !github.event.repository.private }}
     needs: release
     runs-on: ubuntu-latest
-    env:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/macchanger-rs
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - name: No token
-        if: env.CARGO_REGISTRY_TOKEN == ''
-        run: echo "::notice::CARGO_REGISTRY_TOKEN is not set, not publishing to crates.io"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.CARGO_REGISTRY_TOKEN != ''
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        if: env.CARGO_REGISTRY_TOKEN != ''
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
       - run: cargo publish --locked
-        if: env.CARGO_REGISTRY_TOKEN != ''
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
