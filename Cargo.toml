@@ -11,7 +11,7 @@ readme = "README.md"
 homepage = "https://rangertaha.github.io/macchanger-rs/"
 keywords = ["mac", "network", "netlink", "linux", "cli"]
 categories = ["command-line-utilities", "network-programming"]
-include = ["/src", "/data/vendors.csv", "/examples", "/tests", "/scripts/update-oui.sh", "/LICENSE", "/README.md", "/CHANGELOG.md"]
+include = ["/src", "/data/vendors.csv", "/examples", "/tests", "/scripts/update-oui.sh", "/scripts/compare.sh", "/LICENSE", "/README.md", "/CHANGELOG.md"]
 
 [dependencies]
 anyhow = "1"
