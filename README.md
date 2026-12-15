@@ -201,7 +201,8 @@ More detail is in the [docs](docs/comparison.md).
 ## Tests
 
 ```bash
-make test       # fmt, clippy, unit and e2e tests
+make test       # unit and e2e tests
+make check      # fmt, clippy and the tests, like CI
 make e2e        # only the end to end tests
 make netns      # opt-in real changes on dummy, veth and ifb interfaces in a namespace
 make compare    # opt-in comparison with macchanger, if it's installed

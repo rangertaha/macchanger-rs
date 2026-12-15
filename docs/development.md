@@ -2,7 +2,8 @@
 
 ```bash
 make build        # release build
-make test         # fmt, clippy, unit and e2e tests
+make test         # unit and e2e tests
+make check        # fmt, clippy and the tests, like CI
 make e2e          # end to end tests only
 make netns        # opt-in real changes in a throwaway network namespace
 make compare      # opt-in comparison with macchanger
