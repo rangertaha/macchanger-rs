@@ -8,7 +8,8 @@ You need Rust 1.85 or newer.
 
 ```bash
 make build      # target/release/macchanger-rs
-make test       # cargo fmt --check, clippy -D warnings, unit and e2e tests
+make test       # unit and e2e tests
+make check      # cargo fmt --check, clippy -D warnings and the tests, like CI
 make e2e        # only the end to end tests in tests/e2e
 make netns      # real changes, only inside a throwaway network namespace
 make compare    # compare with the original macchanger, if it's installed
