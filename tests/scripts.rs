@@ -216,3 +216,47 @@ fn interrupted_download_leaves_nothing_behind() {
         );
     }
 }
+
+#[test]
+fn compare_loads_an_oui_file_with_a_space_in_its_path() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("compare space");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::write(
+        dir.join("oui.csv"),
+        format!("{HEADER}MA-L,ACDE48,Spacey Vendor,US\n"),
+    )
+    .unwrap();
+    // A stand-in for macchanger, which may not be installed.
+    let fake = dir.join("bin/macchanger");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\ncase $1 in\n-s) printf 'Current MAC:   00:00:00:00:00:00 (unknown)\\nPermanent MAC: 00:00:00:00:00:00 (unknown)\\n';;\n\
+         *) echo '0001 - ac:de:48 Spacey Vendor';;\nesac\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let o = Command::new("sh")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/compare.sh"))
+        .arg("lo")
+        .env("BIN", env!("CARGO_BIN_EXE_macchanger-rs"))
+        .env("OUI_FILE", dir.join("oui.csv"))
+        .env("KEYWORDS", "Spacey")
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                dir.join("bin").display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{stdout}");
+    assert!(!stdout.contains("failed"), "{stdout}");
+    assert!(
+        stdout.contains("macchanger-rs:     1  both:     1"),
+        "{stdout}"
+    );
+}

@@ -16,10 +16,10 @@ SHOW_ADDR=${SHOW_ADDR:-0}
 command -v macchanger >/dev/null || { echo "macchanger is not installed" >&2; exit 1; }
 [ -x "$BIN" ] || { echo "build first: cargo build --release" >&2; exit 1; }
 
+# Passed in the environment, so a path with spaces stays one argument.
 if [ -n "${OUI_FILE:-}" ]; then
-    RS_OUI="--oui-file $OUI_FILE"
-else
-    RS_OUI=""
+    MACCHANGER_OUI_FILE=$OUI_FILE
+    export MACCHANGER_OUI_FILE
 fi
 
 [ $# -gt 0 ] || set -- $(ls /sys/class/net)
@@ -42,7 +42,7 @@ field() {
 echo "== show (-s), 'none' counts as 00:00:00:00:00:00"
 for ifc in "$@"; do
     theirs=$(macchanger -s "$ifc" 2>&1) || { echo "$ifc: macchanger failed: $theirs"; continue; }
-    ours=$("$BIN" $RS_OUI "$ifc" 2>&1) || { echo "$ifc: macchanger-rs failed: $ours"; continue; }
+    ours=$("$BIN" "$ifc" 2>&1) || { echo "$ifc: macchanger-rs failed: $ours"; continue; }
     for label in "Current MAC:" "Permanent MAC:"; do
         t=$(echo "$theirs" | field "$label")
         o=$(echo "$ours" | field "$label")
@@ -60,7 +60,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 for k in $KEYWORDS; do
     macchanger --list="$k" | awk '/^[0-9]+ - /{print $3}' | sort -u > "$tmp/theirs"
-    "$BIN" $RS_OUI -l "$k" 2>/dev/null | awk '{print $1}' | sort -u > "$tmp/ours"
+    "$BIN" -l "$k" 2>/dev/null | awk '{print $1}' | sort -u > "$tmp/ours"
     printf '%-10s macchanger: %5d  macchanger-rs: %5d  both: %5d  only macchanger: %5d  only macchanger-rs: %5d\n' "$k" \
         "$(wc -l < "$tmp/theirs")" "$(wc -l < "$tmp/ours")" \
         "$(comm -12 "$tmp/theirs" "$tmp/ours" | wc -l)" \
