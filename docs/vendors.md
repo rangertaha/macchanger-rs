@@ -14,7 +14,7 @@ sudo /usr/share/macchanger-rs/update-oui.sh /var/lib/macchanger-rs/oui.csv   # s
 macchanger-rs loads the first of these that exists:
 
 1. `--oui-file PATH` or `MACCHANGER_OUI_FILE`
-2. `$XDG_DATA_HOME/macchanger-rs/oui.csv` (default `~/.local/share/macchanger-rs/oui.csv`)
+2. `$XDG_DATA_HOME/macchanger-rs/oui.csv` (default `~/.local/share/macchanger-rs/oui.csv`, also used when `XDG_DATA_HOME` is a relative path)
 3. `/var/lib/macchanger-rs/oui.csv`
 
 MA-L, MA-M and MA-S rows are used; other registries in the file (CID, IAB) are skipped. Entries that only come from the full registry are tagged `any`.

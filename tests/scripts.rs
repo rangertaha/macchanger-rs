@@ -281,3 +281,32 @@ fn packaged_crate_has_the_scripts_the_tests_run() {
         );
     }
 }
+
+#[test]
+fn a_relative_xdg_data_home_is_ignored() {
+    let dir = setup("xdg", &format!("{HEADER}MA-L,001B21,Intel,US\n"), 0);
+    let o = Command::new("sh")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/update-oui.sh"
+        ))
+        .current_dir(&dir)
+        .env("HOME", dir.join("home"))
+        .env("XDG_DATA_HOME", "rel")
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                dir.join("bin").display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        dir.join("home/.local/share/macchanger-rs/oui.csv")
+            .is_file()
+    );
+    assert!(!dir.join("rel").exists());
+}
