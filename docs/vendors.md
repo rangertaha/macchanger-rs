@@ -19,6 +19,6 @@ macchanger-rs loads the first of these that exists:
 
 MA-L, MA-M and MA-S rows are used; other registries in the file (CID, IAB) are skipped. Entries that only come from the full registry are tagged `any`.
 
-An address is looked up by its longest matching prefix: an MA-S block, then an MA-M block, then the OUI. IEEE Registration Authority owns the OUIs these blocks are carved from (`70:b3:d5`, `8c:1f:64` and others), so without the blocks every address in them would show up under that name. `-a` and `-A` only pick from MA-L OUIs, since a random address keeps just the first 24 bits.
+An address is looked up by its longest matching prefix: an MA-S block, then an MA-M block, then the OUI. IEEE Registration Authority owns the OUIs these blocks are carved from (`70:b3:d5`, `8c:1f:64` and others), so without the blocks every address in them would show up under that name. `-a` and `-A` only pick from MA-L OUIs, since a random address keeps just the first 24 bits. `-e` keeps the whole prefix of the block an address is in, so the vendor stays the same.
 
 `-l` searches names case-insensitively and also matches prefixes of up to 9 hex digits (`-l 00:50:56`, `-l 005056`, `-l 00:0c`, `-l 70:b3:d5:1`). Blocks are listed right after the OUI they belong to. The rows go to stdout and a `N of M vendors (source)` line to stderr.

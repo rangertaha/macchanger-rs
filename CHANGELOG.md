@@ -13,6 +13,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- `-e` keeps the whole prefix of an address in an MA-M or MA-S block, so the vendor stays the same
 - A link that was taken down for the change and won't come back up with the new address gets its old address back and is brought up again, instead of being left down
 
 ## [0.1.0] - 2026-12-12

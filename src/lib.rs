@@ -60,7 +60,8 @@ pub fn new_address(
         let m = match change {
             Change::Random { bia } => mac::random(r, bia),
             Change::Ending => match current {
-                Some(cur) => mac::keep_vendor(cur, r),
+                // An address in an MA-M or MA-S block keeps the whole block prefix.
+                Some(cur) => mac::keep_prefix(cur, vendors.lookup(&cur).map_or(24, |v| v.bits), r),
                 None => bail!("interface has no current address to keep the vendor from"),
             },
             Change::Another | Change::AnyVendor => {
@@ -227,6 +228,37 @@ mod tests {
         .unwrap();
         assert_eq!(m.oui(), cur.oui());
         assert_ne!(m, cur);
+    }
+
+    #[test]
+    fn ending_keeps_an_ma_m_or_ma_s_block() {
+        let csv = "Registry,Assignment,Organization Name,Organization Address\n\
+MA-L,70B3D5,IEEE Registration Authority,US\n\
+MA-M,70B3D52,Block M Ltd,DE\n\
+MA-S,70B3D5123,Block S Inc,FR\n";
+        let t = VendorTable::with_ieee_text(csv, "test").unwrap();
+        for (cur, name) in [
+            ("70:b3:d5:12:34:56", "Block S Inc"),
+            ("70:b3:d5:2f:00:01", "Block M Ltd"),
+        ] {
+            for i in 0..=255u8 {
+                let mut rng = move || Ok([i, i, i, i, i.wrapping_mul(7), !i]);
+                let m = new_address(
+                    Change::Ending,
+                    Some(mac(cur)),
+                    None,
+                    Kind::Any,
+                    &t,
+                    &mut rng,
+                )
+                .unwrap();
+                assert_eq!(
+                    t.lookup(&m).map(|v| v.name.as_str()),
+                    Some(name),
+                    "{cur} -> {m}"
+                );
+            }
+        }
     }
 
     #[test]
