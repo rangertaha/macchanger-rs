@@ -59,7 +59,7 @@ jobs:
           path: target/coverage.json
 
   pages:
-    if: ${{ github.ref_type == 'tag' && !github.event.repository.private }}
+    if: ${{ github.ref_type == 'tag' }}
     needs: check
     permissions:
       contents: read
