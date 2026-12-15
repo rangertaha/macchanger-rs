@@ -9,6 +9,10 @@ https://standards-oui.ieee.org/oui28/mam.csv
 https://standards-oui.ieee.org/oui36/oui36.csv"
 OUT="${1:-${XDG_DATA_HOME:-$HOME/.local/share}/macchanger-rs/oui.csv}"
 
+if [ -d "$OUT" ]; then
+    echo "$OUT is a directory, give the path of the file to save" >&2
+    exit 1
+fi
 mkdir -p "$(dirname "$OUT")"
 # Download next to the output so the final mv is an atomic rename, and remove
 # the partial files if anything fails. On a signal, clean up and end with that

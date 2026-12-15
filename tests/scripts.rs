@@ -146,6 +146,20 @@ fn failed_download_leaves_nothing_behind() {
 }
 
 #[test]
+fn a_directory_as_output_is_refused() {
+    let dir = setup("dir", &format!("{HEADER}MA-L,001B21,Intel,US\n"), 0);
+    std::fs::create_dir(dir.join("out/oui.csv")).unwrap();
+    let (rc, stderr) = update(&dir);
+    assert_eq!(rc, 1);
+    assert!(stderr.contains("is a directory"), "{stderr}");
+    assert_eq!(files(&dir), ["oui.csv"]);
+    assert_eq!(
+        std::fs::read_dir(dir.join("out/oui.csv")).unwrap().count(),
+        0
+    );
+}
+
+#[test]
 fn unexpected_response_leaves_nothing_behind() {
     let dir = setup("html", "<html>maintenance</html>\n", 0);
     let (rc, stderr) = update(&dir);
