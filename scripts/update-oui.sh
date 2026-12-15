@@ -7,7 +7,12 @@ set -eu
 URLS="https://standards-oui.ieee.org/oui/oui.csv
 https://standards-oui.ieee.org/oui28/mam.csv
 https://standards-oui.ieee.org/oui36/oui36.csv"
-OUT="${1:-${XDG_DATA_HOME:-$HOME/.local/share}/macchanger-rs/oui.csv}"
+# A relative XDG_DATA_HOME is invalid by the XDG spec, like macchanger-rs ignore it.
+case ${XDG_DATA_HOME:-} in
+    /*) DATA=$XDG_DATA_HOME ;;
+    *) DATA=$HOME/.local/share ;;
+esac
+OUT="${1:-$DATA/macchanger-rs/oui.csv}"
 
 if [ -d "$OUT" ]; then
     echo "$OUT is a directory, give the path of the file to save" >&2

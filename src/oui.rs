@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -218,10 +219,15 @@ pub const SYSTEM_PATH: &str = "/var/lib/macchanger-rs/oui.csv";
 
 /// Per-user place for a downloaded IEEE oui.csv.
 pub fn user_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .filter(|s| !s.is_empty())
+    user_path_from(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"))
+}
+
+/// A relative XDG_DATA_HOME is invalid by the XDG spec and ignored like an empty one.
+fn user_path_from(xdg: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    let base = xdg
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+        .filter(|p| p.is_absolute())
+        .or_else(|| home.map(|h| PathBuf::from(h).join(".local/share")))?;
     Some(base.join("macchanger-rs/oui.csv"))
 }
 
@@ -565,15 +571,20 @@ MA-L,286FB9,Nokia   Shanghai\tBell";
 
     #[test]
     fn user_path_follows_xdg() {
-        // Read only: the variables are inspected, not changed.
-        let path = user_path();
-        match std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
-            Some(base) => assert_eq!(
-                path,
-                Some(PathBuf::from(base).join("macchanger-rs/oui.csv"))
-            ),
-            None => assert!(path.is_none_or(|p| p.ends_with(".local/share/macchanger-rs/oui.csv"))),
-        }
+        let p = |xdg: Option<&str>, home: Option<&str>| {
+            user_path_from(xdg.map(OsString::from), home.map(OsString::from))
+        };
+        let home = Some(PathBuf::from("/home/u/.local/share/macchanger-rs/oui.csv"));
+        assert_eq!(
+            p(Some("/data"), Some("/home/u")),
+            Some(PathBuf::from("/data/macchanger-rs/oui.csv"))
+        );
+        assert_eq!(p(None, Some("/home/u")), home);
+        assert_eq!(p(Some(""), Some("/home/u")), home);
+        // Relative paths are invalid in XDG variables, so it doesn't depend on the cwd.
+        assert_eq!(p(Some("rel"), Some("/home/u")), home);
+        assert_eq!(p(Some("./data"), Some("/home/u")), home);
+        assert_eq!(p(Some("rel"), None), None);
     }
 
     #[test]
