@@ -13,6 +13,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- An option given more than once is accepted like in macchanger, and the last value wins, instead of being a usage error
 - A relative `XDG_DATA_HOME` is ignored, as the XDG spec says, by macchanger-rs and `update-oui.sh`, instead of being used relative to the current directory
 - `scripts/compare.sh` loads an `OUI_FILE` whose path has a space in it
 - `update-oui.sh` refuses a directory as the output path instead of saving the file in it under a random name

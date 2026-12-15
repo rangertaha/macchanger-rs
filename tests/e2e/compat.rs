@@ -73,3 +73,39 @@ fn another_any_is_an_alias_of_any() {
     let o = run(&["--another", "-r", "-n", "lo"]);
     assert!(o.stderr.contains("'--another'"), "{}", o.stderr);
 }
+
+#[test]
+fn repeated_options_are_accepted() {
+    // macchanger takes an option more than once, and the last value wins.
+    for args in [
+        vec!["-r", "-r", "-n", "lo"],
+        vec!["-rr", "-n", "lo"],
+        vec!["-b", "-b", "-r", "-n", "-n", "lo"],
+    ] {
+        let o = run(&args);
+        o.ok();
+        assert!(
+            o.lines()[2].starts_with("New MAC:"),
+            "{args:?}: {}",
+            o.stdout
+        );
+    }
+    assert_eq!(run(&["-s", "-s", "lo"]).ok().stdout, run(&["lo"]).stdout);
+    let o = run(&[
+        "-m",
+        "02:00:00:00:00:01",
+        "-m",
+        "02:00:00:00:00:02",
+        "-n",
+        "lo",
+    ]);
+    o.ok();
+    assert_eq!(addr_line(o.lines()[2], "New MAC:").0, "02:00:00:00:00:02");
+    assert_eq!(
+        run(&["-l", "intel", "-l", "vmware"]).ok().stdout,
+        run(&["-l", "vmware"]).stdout
+    );
+    // Two different actions, or a second interface, are still refused.
+    assert_eq!(run(&["-r", "-r", "-e", "-n", "lo"]).code, 2);
+    assert_eq!(run(&["-n", "lo", "lo"]).code, 2);
+}
