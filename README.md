@@ -141,7 +141,7 @@ sudo /usr/share/macchanger-rs/update-oui.sh /var/lib/macchanger-rs/oui.csv   # f
 
 macchanger-rs loads `~/.local/share/macchanger-rs/oui.csv` or else `/var/lib/macchanger-rs/oui.csv` if they exist. You can also point to a file with `--oui-file PATH` or `MACCHANGER_OUI_FILE`. Entries that only come from the full registry are tagged `any`.
 
-An address is looked up by its longest matching prefix, so `70:b3:d5:12:34:56` is named after its MA-S or MA-M block instead of IEEE Registration Authority, which owns the `70:b3:d5` OUI. `-l` lists blocks right after the OUI they belong to and takes prefixes of up to 9 hex digits (`-l 70:b3:d5:1`). `-a` and `-A` only pick from MA-L OUIs.
+An address is looked up by its longest matching prefix, so `70:b3:d5:12:34:56` is named after its MA-S or MA-M block instead of IEEE Registration Authority, which owns the `70:b3:d5` OUI. `-l` lists blocks right after the OUI they belong to and takes prefixes of up to 9 hex digits (`-l 70:b3:d5:1`). `-a` and `-A` only pick from MA-L OUIs. `-e` keeps the whole block prefix, so the vendor stays the same.
 
 ## Compatibility with macchanger
 

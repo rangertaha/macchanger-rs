@@ -134,7 +134,18 @@ pub fn random(rand: [u8; 6], bia: bool) -> MacAddr {
 
 /// Keeps the first three bytes of `current` and fills the rest from `rand`.
 pub fn keep_vendor(current: MacAddr, rand: [u8; 6]) -> MacAddr {
-    with_vendor(current.oui(), rand)
+    keep_prefix(current, 24, rand)
+}
+
+/// Keeps the first `bits` bits of `current` (24 for an OUI, 28 or 36 for an MA-M or
+/// MA-S block) and fills the rest from `rand`.
+pub fn keep_prefix(current: MacAddr, bits: u8, rand: [u8; 6]) -> MacAddr {
+    let to_u64 = |b: [u8; 6]| b.iter().fold(0u64, |acc, x| acc << 8 | u64::from(*x));
+    let random_bits = 48 - u32::from(bits.min(48));
+    let low = (1u64 << random_bits) - 1;
+    let v = to_u64(current.0) & !low | to_u64(rand) & low;
+    let b = v.to_be_bytes();
+    MacAddr([b[2], b[3], b[4], b[5], b[6], b[7]])
 }
 
 pub fn with_vendor(oui: [u8; 3], rand: [u8; 6]) -> MacAddr {
@@ -214,6 +225,19 @@ mod tests {
             assert!(!m.is_multicast());
             assert!(!m.is_local());
         }
+    }
+
+    #[test]
+    fn keep_prefix_keeps_block_bits() {
+        let cur: MacAddr = "70:b3:d5:12:34:56".parse().unwrap();
+        let r = [0xff; 6];
+        assert_eq!(keep_prefix(cur, 24, r).to_string(), "70:b3:d5:ff:ff:ff");
+        assert_eq!(keep_prefix(cur, 28, r).to_string(), "70:b3:d5:1f:ff:ff");
+        assert_eq!(keep_prefix(cur, 36, r).to_string(), "70:b3:d5:12:3f:ff");
+        assert_eq!(
+            keep_prefix(cur, 36, [0; 6]).to_string(),
+            "70:b3:d5:12:30:00"
+        );
     }
 
     #[test]
