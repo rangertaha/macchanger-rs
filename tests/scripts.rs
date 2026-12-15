@@ -260,3 +260,24 @@ fn compare_loads_an_oui_file_with_a_space_in_its_path() {
         "{stdout}"
     );
 }
+
+#[test]
+fn packaged_crate_has_the_scripts_the_tests_run() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let manifest = std::fs::read_to_string(format!("{root}/Cargo.toml")).unwrap();
+    // One line in the repository, one entry per line in the packaged crate.
+    let start = manifest
+        .find("\ninclude = [")
+        .expect("include list in Cargo.toml");
+    let include = &manifest[start..start + manifest[start..].find(']').unwrap()];
+    let tests = std::fs::read_to_string(format!("{root}/tests/scripts.rs")).unwrap();
+    let marker = concat!("\"/scripts", "/");
+    for (i, _) in tests.match_indices(marker) {
+        let script = &tests[i + 1..];
+        let script = &script[..script.find('"').unwrap()];
+        assert!(
+            include.contains(&format!("\"{script}\"")),
+            "{script} isn't in the include list of Cargo.toml"
+        );
+    }
+}
