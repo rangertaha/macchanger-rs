@@ -122,7 +122,7 @@ error: changing the MAC needs root or CAP_NET_ADMIN. Run with sudo, or grant the
 
 Results go to stdout and errors to stderr. Exit status is 0 on success, 1 on a runtime error (no such interface, no permission, bad OUI file) and 2 on a usage error (bad option or MAC address). macchanger-rs doesn't color its own output. `NO_COLOR` turns off the colors in `--help` and usage errors.
 
-The address is set with an RTM_NEWLINK message. If the link is up and the driver returns EBUSY, the link is brought down, changed and brought back up, and it prints that it did so. If it can't be brought back up, that's an error (exit status 1) even when the address was changed. Links are not taken down otherwise. Ctrl-C (SIGINT), SIGTERM, SIGHUP and SIGQUIT are held back while the address is being set, so a link that was taken down is brought back up first. Then it prints that it was interrupted and ends with the signal (exit status 130 for Ctrl-C).
+The address is set with an RTM_NEWLINK message. If the link is up and the driver returns EBUSY, the link is brought down, changed and brought back up, and it prints that it did so. If it can't be brought back up with the new address, the old address is set again and the link brought up with that, and it's an error (exit status 1). If the link still stays down, the error says which address it was left with. Links are not taken down otherwise. Ctrl-C (SIGINT), SIGTERM, SIGHUP and SIGQUIT are held back while the address is being set, so a link that was taken down is brought back up first. Then it prints that it was interrupted and ends with the signal (exit status 130 for Ctrl-C).
 
 Setting an address was tested for real on dummy, veth and ifb interfaces in a throwaway user and network namespace (`make netns`), not on real hardware yet. None of those drivers refuses a live change, so for taking the link down and back up a small preload library (`tests/fixtures/ebusy.c`) answers the first change with EBUSY, and the rest runs for real. Showing the current and permanent address was tested on loopback, ethernet, wireless and bridge interfaces.
 
@@ -221,7 +221,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT
 * Test setting an address on real hardware (wired, wireless, VMs)
 * Better wired/wireless tags for vendors in the full IEEE registry
 * MA-M and MA-S registries
-* Restore the previous address on failure when the link was taken down
 
 ## License
 
