@@ -13,6 +13,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- `scripts/compare.sh` loads an `OUI_FILE` whose path has a space in it
 - `update-oui.sh` refuses a directory as the output path instead of saving the file in it under a random name
 - A failed write to stdout, or a closed pipe, while the link is down no longer stops the old address from being restored
 - `-e` keeps the whole prefix of an address in an MA-M or MA-S block, so the vendor stays the same
