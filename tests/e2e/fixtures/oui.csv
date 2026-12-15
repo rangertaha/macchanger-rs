@@ -3,4 +3,6 @@ MA-L,ACDE48,Example Wired Corp,1 Test Street Testville US 00000
 MA-L,AC0001,"Example Radio, Inc.","2 Test Road
 Second Line US 00000"
 MA-L,005056,"Renamed ""VMware"" Entry",Somewhere US 00000
-MA-M,ACDE48A,Ignored MA-M Entry,Nowhere US 00000
+MA-M,ACDE48A,Block Vendor GmbH,Nowhere DE 00000
+MA-S,ACDE48A12,Small Block Ltd,Nowhere GB 00000
+CID,0ACDE4,Ignored CID Entry,Nowhere US 00000

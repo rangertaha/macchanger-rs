@@ -65,7 +65,7 @@ $ macchanger-rs -m 02:00:00:00:00:01 lo
 error: changing the MAC needs root or CAP_NET_ADMIN. Run with sudo, or grant the capability with `sudo setcap cap_net_admin+ep <path to macchanger-rs>`. Use --dry-run to preview.
 ```
 
-The address is set with an RTM_NEWLINK message. If the link is up and the driver returns EBUSY, the link is brought down, changed and brought back up, and it prints that it did so. If it can't be brought back up, that's an error (exit status 1) even when the address was changed. Links are not taken down otherwise. Ctrl-C (SIGINT), SIGTERM, SIGHUP and SIGQUIT are held back while the address is being set, so a link that was taken down is brought back up first. Then it prints that it was interrupted and ends with the signal (exit status 130 for Ctrl-C). Multicast and all-zero addresses are refused.
+The address is set with an RTM_NEWLINK message. If the link is up and the driver returns EBUSY, the link is brought down, changed and brought back up, and it prints that it did so. If it can't be brought back up with the new address, the old address is set again and the link brought up with that, and it's an error (exit status 1). If the link still stays down, the error says which address it was left with. Links are not taken down otherwise. Ctrl-C (SIGINT), SIGTERM, SIGHUP and SIGQUIT are held back while the address is being set, so a link that was taken down is brought back up first. Then it prints that it was interrupted and ends with the signal (exit status 130 for Ctrl-C). Multicast and all-zero addresses are refused.
 
 ## Output and exit status
 

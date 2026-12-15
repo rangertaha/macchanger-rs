@@ -111,15 +111,41 @@ fn oui_file_adds_and_renames() {
         "ac:00:01  any       Example Radio, Inc.\nac:de:48  any       Example Wired Corp\n"
     );
     let (_, total, source) = summary(&o.stderr);
-    assert_eq!(total, builtin + 2);
+    // 2 new OUIs and 2 blocks; the CID row isn't an address block.
+    assert_eq!(total, builtin + 4);
     assert_eq!(source, path);
 
     // Names from the file win, the built-in kind is kept.
     let o = run(&["--oui-file", &path, "-l", "00:50:56"]);
     assert_eq!(o.stdout, "00:50:56  wired     Renamed \"VMware\" Entry\n");
 
-    let o = run(&["-l", "ignored ma-m", "--oui-file", &path]);
+    let o = run(&["-l", "ignored cid", "--oui-file", &path]);
     assert!(o.stdout.is_empty());
+}
+
+#[test]
+fn oui_file_ma_m_and_ma_s_blocks() {
+    let path = fixture("oui.csv");
+    // Each block follows the OUI it belongs to, with the columns lined up.
+    let o = run(&["--oui-file", &path, "-l", "ac:de:48"]);
+    o.ok();
+    assert_eq!(
+        o.stdout,
+        "ac:de:48       any       Example Wired Corp
+\
+         ac:de:48:a     any       Block Vendor GmbH
+\
+         ac:de:48:a1:2  any       Small Block Ltd
+"
+    );
+    let o = run(&["--oui-file", &path, "-l", "acde48a12"]);
+    assert_eq!(
+        o.stdout,
+        "ac:de:48:a1:2  any       Small Block Ltd
+"
+    );
+    let o = run(&["--oui-file", &path, "-l", "block"]);
+    assert_eq!(o.stdout.lines().count(), 2);
 }
 
 #[test]

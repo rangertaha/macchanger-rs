@@ -119,15 +119,43 @@ pub fn apply(
             writeln!(out, "{} is back up", link.name).context("can't write to stdout")?;
             result
         }
-        (Ok(()), Err(e)) => bail!(
-            "the MAC was changed, but {} can't be brought back up: {e}",
-            link.name
-        ),
+        (Ok(()), Err(e)) => restore(nl, link, new, e, out),
         (Err(set), Err(e)) => Err(set.context(format!(
             "{} was left down, it can't be brought back up: {e}",
             link.name
         ))),
     }
+}
+
+/// The new address is set but the link won't come back up with it. Puts the old
+/// address back and tries again, so a failed change doesn't leave the link down.
+fn restore(
+    nl: &mut dyn LinkControl,
+    link: &Link,
+    new: MacAddr,
+    up_err: io::Error,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let name = &link.name;
+    let Some(old) = link.address else {
+        bail!("the MAC was changed, but {name} can't be brought back up: {up_err}");
+    };
+    writeln!(
+        out,
+        "{name} can't be brought back up with {new}, restoring {old}"
+    )
+    .context("can't write to stdout")?;
+    if let Err(e) = nl.set_address(link.index, old) {
+        bail!(
+            "{name} was left down with {new}: it can't be brought back up ({up_err}) \
+             and {old} can't be restored ({e})"
+        );
+    }
+    if let Err(e) = nl.set_up(link.index, true) {
+        bail!("{old} was restored, but {name} still can't be brought back up: {e}");
+    }
+    writeln!(out, "{name} is back up with {old}").context("can't write to stdout")?;
+    bail!("{name} can't be brought back up with {new} ({up_err}), so {old} was restored")
 }
 
 pub fn set_error(name: &str, e: io::Error) -> anyhow::Error {
@@ -385,12 +413,110 @@ MA-L,ACDE48,One,US\nMA-L,AC0001,Two,US\nMA-L,AC0002,Three,US\n";
         assert_eq!(calls.last().unwrap(), "up 4");
     }
 
+    const OLD: &str = "00:1b:21:01:02:03";
+
     #[test]
-    fn apply_fails_when_link_stays_down() {
-        let (r, _, out) = run_apply(true, vec![Some(libc::EBUSY), None, None, Some(libc::EIO)]);
+    fn apply_restores_the_old_address_when_the_link_wont_come_up() {
+        let (r, calls, out) = run_apply(
+            true,
+            vec![Some(libc::EBUSY), None, None, Some(libc::EIO), None, None],
+        );
+        assert_eq!(
+            format!("{:#}", r.unwrap_err()),
+            format!(
+                "eth9 can't be brought back up with {NEW} (Input/output error (os error 5)), \
+                 so {OLD} was restored"
+            )
+        );
+        assert_eq!(
+            calls,
+            [
+                format!("address 4 {NEW}"),
+                "down 4".into(),
+                format!("address 4 {NEW}"),
+                "up 4".into(),
+                format!("address 4 {OLD}"),
+                "up 4".into(),
+            ]
+        );
+        assert_eq!(
+            out,
+            format!(
+                "eth9 refused a live change, bringing it down\n\
+                 eth9 can't be brought back up with {NEW}, restoring {OLD}\n\
+                 eth9 is back up with {OLD}\n"
+            )
+        );
+    }
+
+    #[test]
+    fn apply_reports_a_link_that_stays_down_after_the_restore() {
+        let (r, calls, out) = run_apply(
+            true,
+            vec![
+                Some(libc::EBUSY),
+                None,
+                None,
+                Some(libc::EIO),
+                None,
+                Some(libc::EIO),
+            ],
+        );
         let err = format!("{:#}", r.unwrap_err());
-        assert!(err.contains("eth9") && err.contains("back up"), "{err}");
+        assert!(
+            err.starts_with(&format!(
+                "{OLD} was restored, but eth9 still can't be brought back up: "
+            )),
+            "{err}"
+        );
+        assert_eq!(calls.len(), 6);
         assert!(!out.contains("is back up"), "{out}");
+    }
+
+    #[test]
+    fn apply_reports_a_failed_restore() {
+        let (r, calls, out) = run_apply(
+            true,
+            vec![
+                Some(libc::EBUSY),
+                None,
+                None,
+                Some(libc::EIO),
+                Some(libc::EINVAL),
+            ],
+        );
+        let err = format!("{:#}", r.unwrap_err());
+        assert!(
+            err.starts_with(&format!(
+                "eth9 was left down with {NEW}: it can't be brought back up ("
+            )),
+            "{err}"
+        );
+        assert!(
+            err.contains(&format!("and {OLD} can't be restored (")),
+            "{err}"
+        );
+        // No second up after a failed restore: the link would come up with the new address.
+        assert_eq!(calls.last().unwrap(), &format!("address 4 {OLD}"));
+        assert!(!out.contains("is back up"), "{out}");
+    }
+
+    #[test]
+    fn apply_without_an_old_address_has_nothing_to_restore() {
+        let mut fake = FakeLink::new(vec![Some(libc::EBUSY), None, None, Some(libc::EIO)]);
+        let mut out = Vec::new();
+        let mut l = link(true);
+        l.address = None;
+        let err = format!(
+            "{:#}",
+            apply(&mut fake, &l, mac(NEW), &mut out).unwrap_err()
+        );
+        assert!(
+            err.starts_with("the MAC was changed, but eth9 can't be brought back up: "),
+            "{err}"
+        );
+        assert!(fake.results.is_empty());
+        assert_eq!(fake.calls.len(), 4);
     }
 
     #[test]

@@ -7,6 +7,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- MA-M (28 bit) and MA-S (36 bit) registries. `update-oui.sh` downloads them with MA-L into one CSV, addresses are looked up by their longest matching prefix, and `-l` matches prefixes of up to 9 hex digits
+
+### Fixed
+
+- A link that was taken down for the change and won't come back up with the new address gets its old address back and is brought up again, instead of being left down
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
