@@ -141,11 +141,11 @@ fn restore(
     let Some(old) = link.address else {
         bail!("the MAC was changed, but {name} can't be brought back up: {up_err}");
     };
-    writeln!(
+    // The link is down here, so a failed write mustn't stop the restore.
+    let _ = writeln!(
         out,
         "{name} can't be brought back up with {new}, restoring {old}"
-    )
-    .context("can't write to stdout")?;
+    );
     if let Err(e) = nl.set_address(link.index, old) {
         bail!(
             "{name} was left down with {new}: it can't be brought back up ({up_err}) \
@@ -155,7 +155,7 @@ fn restore(
     if let Err(e) = nl.set_up(link.index, true) {
         bail!("{old} was restored, but {name} still can't be brought back up: {e}");
     }
-    writeln!(out, "{name} is back up with {old}").context("can't write to stdout")?;
+    let _ = writeln!(out, "{name} is back up with {old}");
     bail!("{name} can't be brought back up with {new} ({up_err}), so {old} was restored")
 }
 
@@ -479,6 +479,48 @@ MA-L,ACDE48,One,US\nMA-L,AC0001,Two,US\nMA-L,AC0002,Three,US\n";
                  eth9 is back up with {OLD}\n"
             )
         );
+    }
+
+    /// Takes `lines` lines, then fails like a pipe whose reader went away.
+    struct FailingOut {
+        lines: usize,
+    }
+
+    impl Write for FailingOut {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.lines == 0 {
+                return Err(io::Error::from_raw_os_error(libc::EPIPE));
+            }
+            self.lines -= buf.iter().filter(|&&b| b == b'\n').count();
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn apply_restores_even_when_stdout_fails() {
+        let mut fake = FakeLink::new(vec![
+            Some(libc::EBUSY),
+            None,
+            None,
+            Some(libc::EIO),
+            None,
+            None,
+        ]);
+        let mut out = FailingOut { lines: 1 };
+        let err = format!(
+            "{:#}",
+            apply(&mut fake, &link(true), mac(NEW), &mut out).unwrap_err()
+        );
+        assert!(err.ends_with(&format!("so {OLD} was restored")), "{err}");
+        assert_eq!(
+            fake.calls[4..],
+            [format!("address 4 {OLD}"), "up 4".to_string()]
+        );
+        assert!(fake.results.is_empty());
     }
 
     #[test]
