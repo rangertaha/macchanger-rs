@@ -7,7 +7,7 @@ set -eu
 URLS="https://standards-oui.ieee.org/oui/oui.csv
 https://standards-oui.ieee.org/oui28/mam.csv
 https://standards-oui.ieee.org/oui36/oui36.csv"
-# A relative XDG_DATA_HOME is invalid by the XDG spec, like macchanger-rs ignore it.
+# A relative XDG_DATA_HOME is invalid by the XDG spec, so it is ignored, as macchanger-rs does.
 case ${XDG_DATA_HOME:-} in
     /*) DATA=$XDG_DATA_HOME ;;
     *) DATA=$HOME/.local/share ;;
