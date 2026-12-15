@@ -87,9 +87,10 @@ pub fn interface_kind(ifname: &str, link_type: u16) -> Kind {
 /// Signals that end the process by default, held back while a link may be down.
 const DEFERRED: [libc::c_int; 4] = [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM];
 
-/// Blocks SIGHUP, SIGINT, SIGQUIT, SIGTERM and SIGTSTP until dropped, so a link that
-/// was taken down is always brought back up before the process ends or stops.
-/// Dropping it unblocks them, and a signal that came in meanwhile then takes effect.
+/// Blocks SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP and SIGPIPE until dropped, so a
+/// link that was taken down is always brought back up before the process ends or
+/// stops. Dropping it unblocks them, and a signal that came in meanwhile then takes
+/// effect. A blocked SIGPIPE makes a write to a closed pipe fail with EPIPE instead.
 pub struct DeferSignals {
     old: libc::sigset_t,
 }
@@ -99,7 +100,7 @@ impl DeferSignals {
         unsafe {
             let mut set: libc::sigset_t = std::mem::zeroed();
             libc::sigemptyset(&mut set);
-            for sig in DEFERRED.into_iter().chain([libc::SIGTSTP]) {
+            for sig in DEFERRED.into_iter().chain([libc::SIGTSTP, libc::SIGPIPE]) {
                 libc::sigaddset(&mut set, sig);
             }
             let mut old: libc::sigset_t = std::mem::zeroed();
@@ -245,6 +246,7 @@ mod tests {
             libc::SIGQUIT,
             libc::SIGTERM,
             libc::SIGTSTP,
+            libc::SIGPIPE,
         ] {
             assert!(blocked(sig), "{sig}");
         }
@@ -258,7 +260,7 @@ mod tests {
         consume(libc::SIGTERM);
         assert_eq!(deferred.pending(), None);
         drop(deferred);
-        assert!(!blocked(libc::SIGTERM) && !blocked(libc::SIGTSTP));
+        assert!(!blocked(libc::SIGTERM) && !blocked(libc::SIGTSTP) && !blocked(libc::SIGPIPE));
     }
 
     #[test]
