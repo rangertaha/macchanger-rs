@@ -66,8 +66,19 @@ fn run(cli: &Cli) -> Result<()> {
 
     if let Some(term) = &cli.list {
         let found = vendors.search(term);
+        // MA-M and MA-S prefixes are longer than an OUI; keep the columns lined up.
+        let width = found
+            .iter()
+            .map(|v| v.oui_string().len())
+            .max()
+            .unwrap_or(0);
         for v in &found {
-            out!("{}  {:<8}  {}", v.oui_string(), v.kind.as_str(), v.name);
+            out!(
+                "{:<width$}  {:<8}  {}",
+                v.oui_string(),
+                v.kind.as_str(),
+                v.name
+            );
         }
         err!(
             "{} of {} vendors ({})",

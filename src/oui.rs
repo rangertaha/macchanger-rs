@@ -41,24 +41,61 @@ impl Kind {
     }
 }
 
+/// One registry assignment: a 24 bit OUI (MA-L), or a 28 bit (MA-M) or 36 bit
+/// (MA-S) block that IEEE carved out of one of its own OUIs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Vendor {
+    /// The first 24 bits of the assignment.
     pub oui: [u8; 3],
+    /// Prefix length in bits: 24, 28 or 36.
+    pub bits: u8,
+    /// The first `bits` bits of every address in the assignment.
+    pub prefix: u64,
     pub kind: Kind,
     pub name: String,
 }
 
 impl Vendor {
+    /// An MA-L entry.
+    pub fn ma_l(oui: [u8; 3], kind: Kind, name: String) -> Self {
+        let [a, b, c] = oui;
+        Vendor {
+            oui,
+            bits: 24,
+            prefix: u64::from(a) << 16 | u64::from(b) << 8 | u64::from(c),
+            kind,
+            name,
+        }
+    }
+
+    /// The prefix as lowercase hex, one digit per 4 bits (6, 7 or 9 digits).
+    fn hex(&self) -> String {
+        format!("{:0w$x}", self.prefix, w = usize::from(self.bits / 4))
+    }
+
+    /// The prefix written like the start of an address: `00:50:56`, `70:b3:d5:1`
+    /// or `70:b3:d5:12:3`.
     pub fn oui_string(&self) -> String {
-        format!(
-            "{:02x}:{:02x}:{:02x}",
-            self.oui[0], self.oui[1], self.oui[2]
-        )
+        let hex = self.hex();
+        hex.as_bytes()
+            .chunks(2)
+            .map(|c| std::str::from_utf8(c).expect("hex is ASCII"))
+            .collect::<Vec<_>>()
+            .join(":")
     }
 }
 
+/// The first `bits` bits of an address.
+fn prefix_of(mac: &MacAddr, bits: u8) -> u64 {
+    let all = mac.0.iter().fold(0u64, |acc, b| acc << 8 | u64::from(*b));
+    all >> (48 - bits)
+}
+
 pub struct VendorTable {
+    /// MA-L entries, the only ones `of_kind` picks from.
     vendors: BTreeMap<[u8; 3], Vendor>,
+    /// MA-M and MA-S blocks, keyed by prefix length and prefix.
+    blocks: BTreeMap<(u8, u64), Vendor>,
     pub source: String,
 }
 
@@ -67,11 +104,13 @@ impl VendorTable {
         let vendors = parse_builtin(BUILTIN).expect("built-in vendor table is valid");
         VendorTable {
             vendors: vendors.into_iter().map(|v| (v.oui, v)).collect(),
+            blocks: BTreeMap::new(),
             source: "built-in subset".to_string(),
         }
     }
 
-    /// Built-in table plus an IEEE oui.csv. Kinds from the built-in table are kept.
+    /// Built-in table plus an IEEE registry CSV (MA-L, MA-M and MA-S rows, as
+    /// `update-oui.sh` saves them). Kinds from the built-in table are kept.
     pub fn with_ieee_file(path: &Path) -> Result<Self> {
         let text = read_limited(path, MAX_OUI_FILE)
             .with_context(|| format!("can't read OUI file {}", path.display()))?;
@@ -83,6 +122,10 @@ impl VendorTable {
         let extra = parse_ieee(text)?;
         let mut table = Self::builtin();
         for v in extra {
+            if v.bits > 24 {
+                table.blocks.insert((v.bits, v.prefix), v);
+                continue;
+            }
             table
                 .vendors
                 .entry(v.oui)
@@ -94,24 +137,29 @@ impl VendorTable {
     }
 
     pub fn len(&self) -> usize {
-        self.vendors.len()
+        self.vendors.len() + self.blocks.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.vendors.is_empty()
+        self.vendors.is_empty() && self.blocks.is_empty()
     }
 
-    /// The vendor of an address. Locally administered, multicast and all-zero
-    /// addresses (no address at all) have none.
+    /// The vendor of an address, from the longest matching prefix: an MA-S
+    /// block, then an MA-M block, then the OUI. Locally administered, multicast
+    /// and all-zero addresses (no address at all) have none.
     pub fn lookup(&self, mac: &MacAddr) -> Option<&Vendor> {
         if mac.is_local() || mac.is_multicast() || mac.is_zero() {
             return None;
         }
-        self.vendors.get(&mac.oui())
+        [36, 28]
+            .iter()
+            .find_map(|&bits| self.blocks.get(&(bits, prefix_of(mac, bits))))
+            .or_else(|| self.vendors.get(&mac.oui()))
     }
 
-    /// Matches a case-insensitive name substring or an OUI prefix, written with
-    /// or without `:`, `-` or `.` separators.
+    /// Matches a case-insensitive name substring or the start of a prefix (up to
+    /// 9 hex digits), written with or without `:`, `-` or `.` separators. Results
+    /// are sorted by prefix, so a block comes right after the OUI it is part of.
     pub fn search(&self, term: &str) -> Vec<&Vendor> {
         let needle = term.trim().to_lowercase();
         let hex: String = needle
@@ -119,21 +167,28 @@ impl VendorTable {
             .filter(|c| !matches!(c, ':' | '-' | '.'))
             .collect();
         let prefix =
-            (!hex.is_empty() && hex.len() <= 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+            (!hex.is_empty() && hex.len() <= 9 && hex.chars().all(|c| c.is_ascii_hexdigit()))
                 .then_some(hex);
-        self.vendors
+        let mut found: Vec<&Vendor> = self
+            .vendors
             .values()
+            .chain(self.blocks.values())
             .filter(|v| {
                 needle.is_empty()
                     || v.name.to_lowercase().contains(&needle)
-                    || prefix.as_ref().is_some_and(|p| {
-                        let [a, b, c] = v.oui;
-                        format!("{a:02x}{b:02x}{c:02x}").starts_with(p.as_str())
-                    })
+                    || prefix
+                        .as_ref()
+                        .is_some_and(|p| v.hex().starts_with(p.as_str()))
             })
-            .collect()
+            .collect();
+        if !self.blocks.is_empty() {
+            found.sort_by_cached_key(|v| v.hex());
+        }
+        found
     }
 
+    /// MA-L vendors whose kind fits an interface of kind `kind`. MA-M and MA-S
+    /// blocks are left out, since a random address only keeps the 24 bit OUI.
     pub fn of_kind(&self, kind: Kind) -> Vec<&Vendor> {
         self.vendors
             .values()
@@ -179,17 +234,14 @@ fn parse_builtin(text: &str) -> Result<Vec<Vendor>> {
         };
         let oui = mac::parse_oui(assignment).with_context(|| format!("line {}", i + 1))?;
         let kind = Kind::parse(kind).with_context(|| format!("line {}: bad kind", i + 1))?;
-        out.push(Vendor {
-            oui,
-            kind,
-            name: name.trim().to_string(),
-        });
+        out.push(Vendor::ma_l(oui, kind, name.trim().to_string()));
     }
     Ok(out)
 }
 
 /// Parses the IEEE registry CSV (Registry,Assignment,Organization Name,Organization Address).
-/// Only MA-L rows are used, since those are the 24 bit OUIs.
+/// MA-L (24 bit), MA-M (28 bit) and MA-S (36 bit) rows are used; other registries
+/// (CID, IAB) and rows with a malformed assignment are skipped.
 pub fn parse_ieee(text: &str) -> Result<Vec<Vendor>> {
     let rows = parse_csv(text.strip_prefix('\u{feff}').unwrap_or(text));
     let header = rows.first().context("empty file")?;
@@ -198,14 +250,29 @@ pub fn parse_ieee(text: &str) -> Result<Vec<Vendor>> {
     }
     let mut out = Vec::new();
     for row in rows.iter().skip(1) {
-        if row.len() < 3 || row[0].trim() != "MA-L" {
+        if row.len() < 3 {
             continue;
         }
-        let Some(oui) = mac::parse_oui(&row[1]) else {
-            continue;
+        let bits: u8 = match row[0].trim() {
+            "MA-L" => 24,
+            "MA-M" => 28,
+            "MA-S" => 36,
+            _ => continue,
         };
+        let hex: String = row[1]
+            .trim()
+            .chars()
+            .filter(|c| !matches!(c, ':' | '-' | '.'))
+            .collect();
+        if hex.len() != usize::from(bits / 4) || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        let prefix = u64::from_str_radix(&hex, 16).expect("checked hex digits");
+        let top = prefix >> (bits - 24);
         out.push(Vendor {
-            oui,
+            oui: [(top >> 16) as u8, (top >> 8) as u8, top as u8],
+            bits,
+            prefix,
             kind: Kind::Any,
             name: row[2].split_whitespace().collect::<Vec<_>>().join(" "),
         });
@@ -297,8 +364,100 @@ MA-L,333333,\"Quoted\"Tail Ltd,Here\n";
         assert_eq!(parse_ieee(text).unwrap().len(), 3);
     }
 
+    /// An OUI that IEEE split into MA-M and MA-S blocks, with one of each.
+    const BLOCKS: &str = "Registry,Assignment,Organization Name,Organization Address\n\
+MA-L,70B3D5,IEEE Registration Authority,US\n\
+MA-M,70B3D51,Block M Ltd,DE\n\
+MA-S,70B3D5123,Block S Inc,FR\n\
+MA-M,8C1F641,Lone Block Ltd,JP\n\
+MA-M,70B3D5123,Wrong Length,XX\n\
+MA-S,70B3D51,Wrong Length,XX\n\
+CID,0A1B2C,Not An Address Block,XX\n\
+IAB,0050C2ABC,Old Registry,XX\n";
+
     #[test]
-    fn ieee_parser_keeps_only_ma_l() {
+    fn ieee_parser_reads_ma_m_and_ma_s() {
+        let v = parse_ieee(BLOCKS).unwrap();
+        let got: Vec<_> = v
+            .iter()
+            .map(|v| (v.bits, v.prefix, v.oui, v.oui_string(), v.name.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    24,
+                    0x70b3d5,
+                    [0x70, 0xb3, 0xd5],
+                    "70:b3:d5".into(),
+                    "IEEE Registration Authority"
+                ),
+                (
+                    28,
+                    0x70b3d51,
+                    [0x70, 0xb3, 0xd5],
+                    "70:b3:d5:1".into(),
+                    "Block M Ltd"
+                ),
+                (
+                    36,
+                    0x70b3d5123,
+                    [0x70, 0xb3, 0xd5],
+                    "70:b3:d5:12:3".into(),
+                    "Block S Inc"
+                ),
+                (
+                    28,
+                    0x8c1f641,
+                    [0x8c, 0x1f, 0x64],
+                    "8c:1f:64:1".into(),
+                    "Lone Block Ltd"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn lookup_uses_the_longest_prefix() {
+        let t = VendorTable::with_ieee_text(BLOCKS, "blocks").unwrap();
+        let name = |s: &str| t.lookup(&s.parse().unwrap()).map(|v| v.name.as_str());
+        assert_eq!(name("70:b3:d5:12:34:56"), Some("Block S Inc"));
+        assert_eq!(name("70:b3:d5:1f:ff:ff"), Some("Block M Ltd"));
+        assert_eq!(name("70:b3:d5:12:44:56"), Some("Block M Ltd"));
+        assert_eq!(
+            name("70:b3:d5:20:00:01"),
+            Some("IEEE Registration Authority")
+        );
+        // A block whose OUI isn't in the table at all.
+        assert_eq!(name("8c:1f:64:1a:bc:de"), Some("Lone Block Ltd"));
+        assert_eq!(name("8c:1f:64:2a:bc:de"), None);
+        // Locally administered addresses still have no vendor.
+        assert_eq!(name("72:b3:d5:12:34:56"), None);
+    }
+
+    #[test]
+    fn blocks_are_searched_but_never_picked() {
+        let t = VendorTable::with_ieee_text(BLOCKS, "blocks").unwrap();
+        let builtin = VendorTable::builtin();
+        assert_eq!(t.len(), builtin.len() + 4);
+        assert_eq!(t.of_kind(Kind::Any).len(), builtin.len() + 1);
+        assert!(t.of_kind(Kind::Any).iter().all(|v| v.bits == 24));
+
+        let names =
+            |term: &str| -> Vec<String> { t.search(term).iter().map(|v| v.oui_string()).collect() };
+        // Sorted by prefix, each block right after the OUI it was carved from.
+        assert_eq!(names("70b3d5"), ["70:b3:d5", "70:b3:d5:1", "70:b3:d5:12:3"]);
+        assert_eq!(names("70:b3:d5:1"), ["70:b3:d5:1", "70:b3:d5:12:3"]);
+        assert_eq!(names("70-b3-d5-12-3"), ["70:b3:d5:12:3"]);
+        assert_eq!(
+            names("block"),
+            ["70:b3:d5:1", "70:b3:d5:12:3", "8c:1f:64:1"]
+        );
+        assert!(names("70b3d51234").is_empty());
+    }
+
+    #[test]
+    fn ieee_parser_skips_other_registries() {
         let v = parse_ieee(SAMPLE).unwrap();
         assert_eq!(v.len(), 3);
         assert_eq!(v[0].oui, [0x00, 0x1b, 0x21]);
@@ -335,12 +494,14 @@ MA-L,333333,\"Quoted\"Tail Ltd,Here\n";
         let ok = parse_builtin(&format!("{head}001B21, wireless ,  Intel  ")).unwrap();
         assert_eq!(
             ok,
-            [Vendor {
-                oui: [0x00, 0x1b, 0x21],
-                kind: Kind::Wireless,
-                name: "Intel".into()
-            }]
+            [Vendor::ma_l(
+                [0x00, 0x1b, 0x21],
+                Kind::Wireless,
+                "Intel".into()
+            )]
         );
+        assert_eq!(ok[0].prefix, 0x001b21);
+        assert_eq!(ok[0].bits, 24);
     }
 
     #[test]

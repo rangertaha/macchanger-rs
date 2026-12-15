@@ -7,6 +7,8 @@ use std::process::Command;
 const HEADER: &str = "Registry,Assignment,Organization Name,Organization Address\n";
 
 /// A fresh directory with a fake `curl` that writes `body` to its -o path and exits `rc`.
+/// A file `body-NAME` next to `body` is served instead for a URL ending in NAME
+/// (oui.csv, mam.csv, oui36.csv).
 fn setup(name: &str, body: &str, rc: i32) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("update-oui-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -17,9 +19,11 @@ fn setup(name: &str, body: &str, rc: i32) -> PathBuf {
     std::fs::write(
         &curl,
         format!(
-            "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && {{ shift; out=$1; }}; shift; done\n\
-             cat '{}' > \"$out\"\nexit {rc}\n",
-            dir.join("body").display()
+            "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -o) shift; out=$1;; -*) ;; *) url=$1;; esac; shift; done\n\
+             body='{dir}/body'; [ -f \"$body-${{url##*/}}\" ] && body=\"$body-${{url##*/}}\"\n\
+             echo \"$url\" >> '{dir}/urls'\n\
+             cat \"$body\" > \"$out\"\nexit {rc}\n",
+            dir = dir.display()
         ),
     )
     .unwrap();
@@ -72,6 +76,60 @@ fn saves_a_good_download() {
     // Readable by everyone, since the system wide copy is read by normal users.
     let mode = std::fs::metadata(&out).unwrap().permissions().mode();
     assert_eq!(mode & 0o644, 0o644, "{mode:o}");
+}
+
+#[test]
+fn merges_the_three_registries() {
+    let dir = setup("merge", "", 0);
+    std::fs::write(
+        dir.join("body-oui.csv"),
+        format!("{HEADER}MA-L,70B3D5,IEEE RA,US\n"),
+    )
+    .unwrap();
+    // No newline at the end: the next file's rows must still start on a line of their own.
+    std::fs::write(
+        dir.join("body-mam.csv"),
+        format!("{HEADER}MA-M,70B3D51,Block M,DE"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("body-oui36.csv"),
+        format!("{HEADER}MA-S,70B3D5123,Block S,FR\r\n"),
+    )
+    .unwrap();
+    let (rc, stderr) = update(&dir);
+    assert_eq!(rc, 0, "{stderr}");
+    assert_eq!(files(&dir), ["oui.csv"]);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("out/oui.csv")).unwrap(),
+        format!(
+            "{HEADER}MA-L,70B3D5,IEEE RA,US\nMA-M,70B3D51,Block M,DE\nMA-S,70B3D5123,Block S,FR\r\n"
+        )
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("urls")).unwrap(),
+        "https://standards-oui.ieee.org/oui/oui.csv\n\
+         https://standards-oui.ieee.org/oui28/mam.csv\n\
+         https://standards-oui.ieee.org/oui36/oui36.csv\n"
+    );
+}
+
+#[test]
+fn a_bad_second_registry_keeps_the_old_file() {
+    let dir = setup("bad-mam", &format!("{HEADER}MA-L,001B21,Intel,US\n"), 0);
+    std::fs::write(dir.join("body-mam.csv"), "<html>maintenance</html>\n").unwrap();
+    std::fs::write(dir.join("out/oui.csv"), "old").unwrap();
+    let (rc, stderr) = update(&dir);
+    assert_eq!(rc, 1);
+    assert!(
+        stderr.contains("unexpected response from https://standards-oui.ieee.org/oui28/mam.csv"),
+        "{stderr}"
+    );
+    assert_eq!(files(&dir), ["oui.csv"]);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("out/oui.csv")).unwrap(),
+        "old"
+    );
 }
 
 #[test]
