@@ -7,6 +7,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
+First release with packages. 0.1.0 was tagged, but its packages were never built. The features are
+listed under 0.1.0 in the [changelog](https://github.com/rangertaha/macchanger-rs/blob/main/CHANGELOG.md).
+
+### Changed
+
+- `make` without a target lists the targets.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
@@ -34,5 +43,6 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - `-e` keeps the whole prefix of an address in an MA-M or MA-S block, so the vendor stays the same
 - A link that was taken down for the change and won't come back up with the new address gets its old address back and is brought up again, instead of being left down
 
-[Unreleased]: https://github.com/rangertaha/macchanger-rs/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/rangertaha/macchanger-rs/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/rangertaha/macchanger-rs/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/rangertaha/macchanger-rs/releases/tag/v0.1.0
