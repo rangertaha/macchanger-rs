@@ -6,14 +6,14 @@ Download the .deb, .rpm or tarball for x86_64 or aarch64 from the [Releases](htt
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
-sudo apt install ./macchanger-rs_0.1.0_amd64.deb     # Debian, Ubuntu (or _arm64.deb)
-sudo dnf install ./macchanger-rs-0.1.0-1.x86_64.rpm  # Fedora, RHEL (or .aarch64.rpm)
+sudo apt install ./macchanger-rs_0.1.1_amd64.deb     # Debian, Ubuntu (or _arm64.deb)
+sudo dnf install ./macchanger-rs-0.1.1-1.x86_64.rpm  # Fedora, RHEL (or .aarch64.rpm)
 ```
 
 Release artifacts built while the repository is public also have build provenance attestations:
 
 ```bash
-gh attestation verify macchanger-rs_0.1.0_amd64.deb --repo rangertaha/macchanger-rs
+gh attestation verify macchanger-rs_0.1.1_amd64.deb --repo rangertaha/macchanger-rs
 ```
 
 The packages install:

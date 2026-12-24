@@ -36,8 +36,8 @@ sudo setcap cap_net_admin+ep /usr/bin/macchanger-rs
 Download the .deb, .rpm or tarball for x86_64 or aarch64 from the [Releases](https://github.com/rangertaha/macchanger-rs/releases) page. All of them hold a static binary, so they install on any distribution release.
 
 ```bash
-sudo apt install ./macchanger-rs_0.1.0_amd64.deb     # Debian, Ubuntu (or _arm64.deb)
-sudo dnf install ./macchanger-rs-0.1.0-1.x86_64.rpm  # Fedora, RHEL (or .aarch64.rpm)
+sudo apt install ./macchanger-rs_0.1.1_amd64.deb     # Debian, Ubuntu (or _arm64.deb)
+sudo dnf install ./macchanger-rs-0.1.1-1.x86_64.rpm  # Fedora, RHEL (or .aarch64.rpm)
 ```
 
 The packages install the binary to `/usr/bin`, the man page (`man 8 macchanger-rs`), bash, zsh and fish completions, and the vendor subset and `update-oui.sh` to `/usr/share/macchanger-rs`. Check a download against `SHA256SUMS` from the same release.
@@ -150,7 +150,7 @@ macchanger-rs takes the options of [macchanger](https://github.com/alobbs/maccha
 | macchanger | macchanger-rs |
 |---|---|
 | `-h`, `--help` | same |
-| `-V`, `--version` | same, prints `macchanger-rs 0.1.0` |
+| `-V`, `--version` | same, prints `macchanger-rs 0.1.1` |
 | `-s`, `--show` | same, adds an `Interface:` line after the two address lines |
 | `-e`, `--ending`, `--endding` | same (`--endding` is a hidden alias) |
 | `-a`, `--another` | same |
