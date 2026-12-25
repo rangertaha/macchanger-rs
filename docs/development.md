@@ -18,6 +18,6 @@ make docs         # this site, in target/book
 
 `make netns` makes real changes on dummy, veth and ifb interfaces, but only inside a new user and network namespace (`unshare -rn`). The host's interfaces aren't visible there and no root is needed. It needs `unshare`, `ip` and unprivileged user namespaces, and skips itself without them. The EBUSY tests also need a C compiler (`cc`).
 
-Releases are built by GitHub Actions when a `vX.Y.Z` tag is pushed. The tag has to match the version in Cargo.toml, and the release notes come from that version's section in CHANGELOG.md. The same run measures line coverage and publishes `coverage.json` with this site for the coverage badge.
+Releases are built by GitHub Actions, started by hand on a `vX.Y.Z` tag with `gh workflow run release.yml --ref vX.Y.Z`. The tag has to match the version in Cargo.toml, and the release notes come from that version's section in CHANGELOG.md. The same run measures line coverage and publishes `coverage.json` with this site for the coverage badge.
 
 See [CONTRIBUTING.md](https://github.com/rangertaha/macchanger-rs/blob/main/CONTRIBUTING.md) for the rest.

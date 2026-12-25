@@ -213,7 +213,7 @@ make coverage   # line coverage with cargo-llvm-cov
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag that matches the version in Cargo.toml runs the checks and tests, then builds the .deb, .rpm and tarball for x86_64 and aarch64 from a static musl binary, and attaches them with `SHA256SUMS` to a GitHub Release. Nothing builds on regular pushes. The docs site in `docs/` and the coverage badge data are published to GitHub Pages on the same tags. See [CHANGELOG.md](CHANGELOG.md).
+The release workflow is started by hand on a `vX.Y.Z` tag that matches the version in Cargo.toml. It runs the checks and tests, then builds the .deb, .rpm and tarball for x86_64 and aarch64 from a static musl binary, and attaches them with `SHA256SUMS` to a GitHub Release. Nothing builds on a push. The docs site in `docs/` and the coverage badge data are published to GitHub Pages by the same run. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 

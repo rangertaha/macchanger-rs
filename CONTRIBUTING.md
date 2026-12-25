@@ -40,11 +40,12 @@ The original macchanger is GPL and this project is MIT. Don't copy or translate 
 
 1. Bump `version` in Cargo.toml and run `cargo build` so Cargo.lock is updated.
 2. Move the `[Unreleased]` entries in CHANGELOG.md to a new `[X.Y.Z] - YYYY-MM-DD` section and update the links at the bottom.
-3. Commit, then tag and push the tag:
+3. Commit, then tag, push the tag and start the release:
 
 ```bash
 git tag -a vX.Y.Z -m "Release vX.Y.Z"
 git push origin vX.Y.Z
+gh workflow run release.yml --ref vX.Y.Z
 ```
 
 The release workflow checks that the tag matches Cargo.toml, runs the checks and tests, builds the .deb, .rpm and musl tarball, and creates the GitHub Release with the CHANGELOG section as notes.
